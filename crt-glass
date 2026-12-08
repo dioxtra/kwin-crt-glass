@@ -57,7 +57,7 @@ case "${1:-}" in
         ;;
     set)
         [[ $# -eq 3 ]] || { echo "usage: crt-glass set <Key> <value>" >&2; exit 1; }
-        printf '%s\n' "${KEYS[@]}" | grep -qx "$2" || { echo "Unknown key: $2 (${KEYS[*]})" >&2; exit 1; }
+        printf '%s\n' "${KEYS[@]}" DisableOnFullscreen | grep -qx "$2" || { echo "Unknown key: $2 (${KEYS[*]} DisableOnFullscreen)" >&2; exit 1; }
         kwriteconfig6 --file kwinrc --group Effect-crt --key "$2" "$3"
         reload
         ;;

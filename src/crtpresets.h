@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Parameters, presets and config reading shared by the effect and its settings module.
+#pragma once
+
+#include <KConfigGroup>
+
+#include <QString>
+#include <QStringList>
+#include <QVector3D>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <initializer_list>
+#include <utility>
+
+namespace CrtGlass
+{
+
+// Defaults are the "subtle" preset.
+struct Params
+{
+    float curvature = 0.03f;
+    float cornerRadius = 28.0f;
+    float bezelSize = 0.0f;
+    float scanlineStrength = 0.30f;
+    float scanlineSize = 3.0f;
+    float maskStrength = 0.35f;
+    float maskSize = 1.0f;
+    float bloomStrength = 0.15f;
+    float bloomRadius = 2.0f;
+    float glare = 0.25f;
+    float vignette = 0.35f;
+    float brightness = 1.25f;
+    float aberration = 0.8f;
+    float monochrome = 0.0f;
+    QVector3D tint{1.0f, 1.0f, 1.0f};
+    float noise = 0.0f;
+    float flicker = 0.0f;
+};
+
+// One tunable value: kwinrc key, settings label and slider range.
+struct ParamInfo
+{
+    const char *key;
+    const char *label;
+    float Params::*field;
+    float min;
+    float max;
+    float step;
+    int decimals;
+};
+
+inline constexpr int kParamCount = 16;
+
+// Same ranges as the sliders in preview/template.html.
+inline const std::array<ParamInfo, kParamCount> &paramTable()
+{
+    static const std::array<ParamInfo, kParamCount> table{{
+        {"Curvature", "Curvature", &Params::curvature, 0.0f, 0.15f, 0.005f, 3},
+        {"CornerRadius", "Corner radius", &Params::cornerRadius, 0.0f, 100.0f, 1.0f, 0},
+        {"BezelSize", "Bezel size", &Params::bezelSize, 0.0f, 120.0f, 1.0f, 0},
+        {"ScanlineStrength", "Scanline strength", &Params::scanlineStrength, 0.0f, 1.0f, 0.01f, 2},
+        {"ScanlineSize", "Scanline size", &Params::scanlineSize, 1.0f, 8.0f, 0.5f, 1},
+        {"MaskStrength", "Mask strength", &Params::maskStrength, 0.0f, 1.0f, 0.01f, 2},
+        {"MaskSize", "Mask size", &Params::maskSize, 1.0f, 4.0f, 1.0f, 0},
+        {"BloomStrength", "Bloom strength", &Params::bloomStrength, 0.0f, 1.0f, 0.01f, 2},
+        {"BloomRadius", "Bloom radius", &Params::bloomRadius, 0.0f, 10.0f, 0.5f, 1},
+        {"Glare", "Glass glare", &Params::glare, 0.0f, 1.0f, 0.01f, 2},
+        {"Vignette", "Vignette", &Params::vignette, 0.0f, 1.0f, 0.01f, 2},
+        {"Brightness", "Brightness", &Params::brightness, 0.5f, 2.0f, 0.01f, 2},
+        {"Aberration", "Colour fringing", &Params::aberration, 0.0f, 4.0f, 0.1f, 1},
+        {"Monochrome", "Monochrome", &Params::monochrome, 0.0f, 1.0f, 0.01f, 2},
+        {"Noise", "Grain", &Params::noise, 0.0f, 0.3f, 0.005f, 3},
+        {"Flicker", "Flicker", &Params::flicker, 0.0f, 0.5f, 0.01f, 2},
+    }};
+    return table;
+}
+
+inline constexpr const char *kGroup = "Effect-crt";
+inline constexpr const char *kPresetKey = "Preset";
+inline constexpr const char *kTintKey = "Tint";
+inline constexpr const char *kFullscreenKey = "DisableOnFullscreen";
+inline constexpr bool kFullscreenDefault = true;
+
+struct Preset
+{
+    const char *name;
+    const char *label;
+    Params params;
+};
+
+inline Params makeParams(std::initializer_list<std::pair<float Params::*, float>> values, QVector3D tint = {1, 1, 1})
+{
+    Params p;
+    p.tint = tint;
+    for (const auto &[field, value] : values) {
+        p.*field = value;
+    }
+    return p;
+}
+
+// Keep in sync with preview/template.html and crt-glass.
+inline const std::array<Preset, 6> &presets()
+{
+    using P = Params;
+    static const std::array<Preset, 6> list{{
+        {"subtle", "Subtle", makeParams({})},
+        {"arcade", "Arcade", makeParams({{&P::curvature, 0.035f}, {&P::cornerRadius, 32}, {&P::scanlineStrength, 0.40f}, {&P::scanlineSize, 4},
+                                         {&P::maskStrength, 0.55f}, {&P::maskSize, 2}, {&P::bloomStrength, 0.30f}, {&P::bloomRadius, 3},
+                                         {&P::glare, 0.20f}, {&P::vignette, 0.40f}, {&P::brightness, 1.45f}, {&P::aberration, 1.0f}})},
+        {"tv", "TV", makeParams({{&P::curvature, 0.05f}, {&P::cornerRadius, 60}, {&P::bezelSize, 40}, {&P::scanlineStrength, 0.40f},
+                                 {&P::scanlineSize, 3}, {&P::maskStrength, 0.40f}, {&P::maskSize, 2}, {&P::bloomStrength, 0.45f},
+                                 {&P::bloomRadius, 4}, {&P::glare, 0.60f}, {&P::vignette, 0.55f}, {&P::brightness, 1.40f}, {&P::aberration, 1.2f}})},
+        {"retro", "Retro TV", makeParams({{&P::curvature, 0.05f}, {&P::cornerRadius, 60}, {&P::bezelSize, 40}, {&P::scanlineStrength, 0.45f},
+                                          {&P::scanlineSize, 3}, {&P::maskStrength, 0.45f}, {&P::maskSize, 2}, {&P::bloomStrength, 0.45f},
+                                          {&P::bloomRadius, 4}, {&P::glare, 0.60f}, {&P::vignette, 0.60f}, {&P::brightness, 1.45f},
+                                          {&P::aberration, 1.5f}, {&P::noise, 0.06f}, {&P::flicker, 0.08f}})},
+        {"green", "Green phosphor", makeParams({{&P::curvature, 0.04f}, {&P::cornerRadius, 40}, {&P::scanlineStrength, 0.50f}, {&P::maskStrength, 0.20f},
+                                                {&P::bloomStrength, 0.50f}, {&P::bloomRadius, 3}, {&P::glare, 0.30f}, {&P::vignette, 0.45f},
+                                                {&P::brightness, 1.30f}, {&P::aberration, 0.0f}, {&P::monochrome, 1.0f}},
+                                               {0.25f, 1.0f, 0.40f})},
+        {"amber", "Amber phosphor", makeParams({{&P::curvature, 0.04f}, {&P::cornerRadius, 40}, {&P::scanlineStrength, 0.50f}, {&P::maskStrength, 0.20f},
+                                                {&P::bloomStrength, 0.50f}, {&P::bloomRadius, 3}, {&P::glare, 0.30f}, {&P::vignette, 0.45f},
+                                                {&P::brightness, 1.30f}, {&P::aberration, 0.0f}, {&P::monochrome, 1.0f}},
+                                               {1.0f, 0.62f, 0.15f})},
+    }};
+    return list;
+}
+
+inline const Preset &findPreset(const QString &name)
+{
+    for (const Preset &p : presets()) {
+        if (name == QLatin1String(p.name)) {
+            return p;
+        }
+    }
+    return presets().front();
+}
+
+inline QString tintToString(const QVector3D &tint)
+{
+    return QStringLiteral("%1,%2,%3").arg(tint.x(), 0, 'g', 3).arg(tint.y(), 0, 'g', 3).arg(tint.z(), 0, 'g', 3);
+}
+
+inline bool sameValue(const ParamInfo &info, float a, float b)
+{
+    return std::abs(a - b) < info.step * 0.5f;
+}
+
+inline bool sameTint(const QVector3D &a, const QVector3D &b)
+{
+    return (a - b).length() < 0.01f;
+}
+
+// Reads the preset, then applies any per-key override on top of it.
+inline Params readParams(const KConfigGroup &group, QString *presetName = nullptr)
+{
+    const QString name = group.readEntry(kPresetKey, QStringLiteral("subtle"));
+    const Preset &preset = findPreset(name);
+    if (presetName) {
+        *presetName = QLatin1String(preset.name);
+    }
+    Params p = preset.params;
+    for (const ParamInfo &info : paramTable()) {
+        if (group.hasKey(info.key)) {
+            p.*info.field = float(group.readEntry(info.key, double(p.*info.field)));
+        }
+    }
+    if (group.hasKey(kTintKey)) {
+        // "r,g,b" in 0..1
+        const QStringList parts = group.readEntry(kTintKey, QString()).split(QLatin1Char(','));
+        if (parts.size() == 3) {
+            p.tint = QVector3D(parts[0].toFloat(), parts[1].toFloat(), parts[2].toFloat());
+        }
+    }
+    p.scanlineSize = std::max(1.0f, p.scanlineSize);
+    p.maskSize = std::max(1.0f, p.maskSize);
+    p.bezelSize = std::max(0.0f, p.bezelSize);
+    return p;
+}
+
+// Removes the per-key overrides but keeps the preset and the behaviour options.
+inline void clearOverrides(KConfigGroup &group)
+{
+    for (const ParamInfo &info : paramTable()) {
+        group.deleteEntry(info.key);
+    }
+    group.deleteEntry(kTintKey);
+}
+
+} // namespace CrtGlass

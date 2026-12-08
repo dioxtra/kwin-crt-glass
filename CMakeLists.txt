@@ -11,8 +11,8 @@ include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui)
-find_package(KF6 REQUIRED COMPONENTS Config CoreAddons GlobalAccel)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Widgets DBus)
+find_package(KF6 REQUIRED COMPONENTS Config CoreAddons GlobalAccel KCMUtils WidgetsAddons)
 # The effect API changed a lot during Plasma 6; this code targets KWin 6.8.
 find_package(KWin 6.8 REQUIRED)
 find_package(PkgConfig REQUIRED)
@@ -22,6 +22,9 @@ kcoreaddons_add_plugin(kwin_effect_crt INSTALL_NAMESPACE "kwin/effects/plugins")
 target_sources(kwin_effect_crt PRIVATE
     src/main.cpp
     src/crteffect.cpp
+    src/crteffect.h
+    src/crtpresets.h
+    src/crtshader.h
 )
 target_link_libraries(kwin_effect_crt PRIVATE
     KWin::kwin
@@ -31,4 +34,20 @@ target_link_libraries(kwin_effect_crt PRIVATE
     Qt6::Core
     Qt6::Gui
     PkgConfig::EPOXY
+)
+
+# Settings page: System Settings > Desktop Effects > CRT Glass > Configure.
+# The id must match X-KDE-ConfigModule in src/metadata.json.
+kcoreaddons_add_plugin(kwin_crt_config INSTALL_NAMESPACE "kwin/effects/configs")
+target_sources(kwin_crt_config PRIVATE
+    src/kcm/crtconfig.cpp
+    src/kcm/crtconfig.h
+)
+target_link_libraries(kwin_crt_config PRIVATE
+    KF6::ConfigCore
+    KF6::CoreAddons
+    KF6::KCMUtils
+    KF6::WidgetsAddons
+    Qt6::DBus
+    Qt6::Widgets
 )

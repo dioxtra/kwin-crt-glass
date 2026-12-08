@@ -5,13 +5,13 @@ cd "$(dirname "$0")"
 
 if [[ "${1:-}" == "--deps" ]]; then
     if command -v pacman >/dev/null; then
-        sudo pacman -S --needed base-devel cmake extra-cmake-modules kwin qt6-base kglobalaccel kconfig kcoreaddons libepoxy vulkan-headers
+        sudo pacman -S --needed base-devel cmake extra-cmake-modules kwin qt6-base kglobalaccel kconfig kcoreaddons kcmutils kwidgetsaddons libepoxy vulkan-headers
     elif command -v dnf >/dev/null; then
-        sudo dnf install -y gcc-c++ cmake extra-cmake-modules kwin-devel qt6-qtbase-devel kf6-kglobalaccel-devel kf6-kconfig-devel kf6-kcoreaddons-devel libepoxy-devel vulkan-headers
+        sudo dnf install -y gcc-c++ cmake extra-cmake-modules kwin-devel qt6-qtbase-devel kf6-kglobalaccel-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kcmutils-devel kf6-kwidgetsaddons-devel libepoxy-devel vulkan-headers
     elif command -v zypper >/dev/null; then
-        sudo zypper install -y gcc-c++ cmake kf6-extra-cmake-modules kwin6-devel qt6-base-devel kf6-kglobalaccel-devel kf6-kconfig-devel kf6-kcoreaddons-devel libepoxy-devel vulkan-devel
+        sudo zypper install -y gcc-c++ cmake kf6-extra-cmake-modules kwin6-devel qt6-base-devel kf6-kglobalaccel-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kcmutils-devel kf6-kwidgetsaddons-devel libepoxy-devel vulkan-devel
     elif command -v apt >/dev/null; then
-        sudo apt install -y g++ cmake extra-cmake-modules kwin-dev qt6-base-dev libkf6globalaccel-dev libkf6config-dev libkf6coreaddons-dev libepoxy-dev libvulkan-dev
+        sudo apt install -y g++ cmake extra-cmake-modules kwin-dev qt6-base-dev libkf6globalaccel-dev libkf6config-dev libkf6coreaddons-dev libkf6kcmutils-dev libkf6widgetsaddons-dev libepoxy-dev libvulkan-dev
     else
         echo "Unknown package manager; install the dependencies listed in the README by hand." >&2
         exit 1

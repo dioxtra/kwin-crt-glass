@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc="ShaderGlass-like full-screen CRT effect for KWin (scanlines, phosphor mask, bloom, glass glare)"
 arch=('x86_64' 'aarch64')
 license=('GPL-2.0-or-later')
-depends=('kwin>=6.8' 'kglobalaccel' 'kconfig' 'kcoreaddons' 'qt6-base' 'libepoxy')
+depends=('kwin>=6.8' 'kglobalaccel' 'kconfig' 'kcoreaddons' 'kcmutils' 'kwidgetsaddons' 'qt6-base' 'libepoxy')
 makedepends=('cmake' 'extra-cmake-modules' 'vulkan-headers')
 optdepends=('kdialog: preset menu in crt-glass')
 options=('!debug')

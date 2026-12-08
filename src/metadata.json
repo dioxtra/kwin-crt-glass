@@ -7,5 +7,6 @@
         "Id": "crt",
         "License": "GPL",
         "Name": "CRT Glass"
-    }
+    },
+    "X-KDE-ConfigModule": "kwin_crt_config"
 }

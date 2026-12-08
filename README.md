@@ -11,6 +11,8 @@ window, no screen capture, and it works on Wayland.
 - Green and amber monochrome phosphor presets
 - Optional grain and flicker
 - Six presets, switchable with a shortcut
+- A settings page in System Settings with a slider for everything
+- Turns itself off over fullscreen games and video
 
 Requires **KWin 6.8 or newer** with OpenGL compositing. Tested to build against KWin 6.8.4.
 
@@ -38,7 +40,8 @@ bash install.sh          # later rebuilds
 ```
 
 Build dependencies, if you'd rather install them yourself: CMake, extra-cmake-modules, a C++20 compiler,
-KWin development headers, Qt 6, KF6 GlobalAccel / Config / CoreAddons, libepoxy and the Vulkan headers.
+KWin development headers, Qt 6, KF6 GlobalAccel / Config / CoreAddons / KCMUtils / WidgetsAddons, libepoxy
+and the Vulkan headers.
 
 ## Usage
 
@@ -47,8 +50,16 @@ KWin development headers, Qt 6, KF6 GlobalAccel / Config / CoreAddons, libepoxy 
 | `Meta+Ctrl+C` | toggle the effect |
 | `Meta+Ctrl+X` | next preset |
 
-Change them in System Settings → Keyboard → Shortcuts → KWin. The effect also shows up in
-System Settings → Desktop Effects as "CRT Glass".
+Change them in System Settings → Keyboard → Shortcuts → KWin.
+
+**Settings page:** System Settings → Desktop Effects → CRT Glass → configure button. Pick a preset, adjust
+any slider on top of it, and apply. "Back to preset" drops your adjustments.
+
+By default the effect steps aside on any screen showing a fullscreen window (games, video players,
+borderless windows that cover the whole screen), so those keep direct scanout and their full frame rate.
+Untick "Turn off over fullscreen windows" if you want CRT games too.
+
+From a terminal:
 
 ```bash
 crt-glass                # preset picker
@@ -76,7 +87,7 @@ Open `preview/index.html` in a browser. It runs the exact same shader on a sampl
 screenshot you load) with a slider for every setting, and prints the matching config lines.
 
 Settings live in `~/.config/kwinrc` under `[Effect-crt]`. `Preset` picks the base look and any key below
-overrides it. `crt-glass set` writes them and reloads the effect for you.
+overrides it. The settings page and `crt-glass set` write them and reload the effect for you.
 
 | Key | Range | Notes |
 |---|---|---|
@@ -90,6 +101,7 @@ overrides it. `crt-glass set` writes them and reloads the effect for you.
 | `Vignette`, `Brightness`, `Aberration` | | |
 | `Monochrome`, `Tint` | 0–1, `r,g,b` | e.g. `Tint=0.25,1,0.4` |
 | `Noise`, `Flicker` | 0–0.3, 0–0.5 | above 0 the screen is redrawn every frame |
+| `DisableOnFullscreen` | `true`/`false` | step aside over fullscreen windows (default `true`) |
 
 ## Known limitations
 
@@ -98,8 +110,8 @@ overrides it. `crt-glass set` writes them and reloads the effect for you.
   makes it noticeable near the edges. The hardware cursor isn't drawn through the shader; to have it
   warped too, add `KWIN_FORCE_SW_CURSOR=1` to `/etc/environment` and log in again.
 - **Photosensitivity.** `Flicker` and the `retro` preset flash the screen. They are off in every other preset.
-- **Fullscreen games** lose direct scanout while the effect is on, which costs some GPU time.
-  Toggle it off with `Meta+Ctrl+C` while gaming.
+- **CRT games.** With `DisableOnFullscreen=false` fullscreen games go through the shader too, which
+  costs some GPU time and disables direct scanout.
 - **HDR** output is clipped, because the intermediate buffer is 8-bit.
 - **Older Plasma.** KWin's plugin API changed a lot during Plasma 6; versions before 6.8 won't build.
 
