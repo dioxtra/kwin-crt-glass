@@ -13,7 +13,7 @@ if [[ "${1:-}" == "--deps" ]]; then
     elif command -v apt >/dev/null; then
         sudo apt install -y g++ cmake extra-cmake-modules kwin-dev qt6-base-dev libkf6globalaccel-dev libkf6config-dev libkf6coreaddons-dev libepoxy-dev libvulkan-dev
     else
-        echo "Paket yöneticisi tanınmadı; README'deki bağımlılıkları elle kur." >&2
+        echo "Unknown package manager; install the dependencies listed in the README by hand." >&2
         exit 1
     fi
 fi
@@ -21,8 +21,8 @@ fi
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j"$(nproc)"
 sudo cmake --install build
-sudo install -Dm755 crt-ayar /usr/local/bin/crt-ayar
+sudo install -Dm755 crt-glass /usr/local/bin/crt-glass
 
 echo
-echo "CRT Glass kuruldu. Preset seçici: crt-ayar"
-/usr/local/bin/crt-ayar ac
+echo "CRT Glass installed. Pick a preset with: crt-glass"
+/usr/local/bin/crt-glass on

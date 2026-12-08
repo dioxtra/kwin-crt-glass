@@ -1,4 +1,4 @@
-# Builds the package from this checkout (no download needed, the repo is private).
+# Builds the package from this checkout (no download needed).
 # Usage, from this folder:  makepkg -si
 # Rebuild after every KWin update: KWin plugins only load into the KWin they were built against.
 pkgname=kwin-effect-crt-glass
@@ -9,7 +9,7 @@ arch=('x86_64' 'aarch64')
 license=('GPL-2.0-or-later')
 depends=('kwin>=6.8' 'kglobalaccel' 'kconfig' 'kcoreaddons' 'qt6-base' 'libepoxy')
 makedepends=('cmake' 'extra-cmake-modules' 'vulkan-headers')
-optdepends=('kdialog: preset menu in crt-ayar')
+optdepends=('kdialog: preset menu in crt-glass')
 options=('!debug')
 install=kwin-effect-crt-glass.install
 
@@ -22,6 +22,6 @@ build() {
 
 package() {
     DESTDIR="$pkgdir" cmake --install build
-    install -Dm755 "$_root/crt-ayar" "$pkgdir/usr/bin/crt-ayar"
+    install -Dm755 "$_root/crt-glass" "$pkgdir/usr/bin/crt-glass"
     install -Dm644 "$_root/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

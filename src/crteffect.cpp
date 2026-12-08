@@ -60,11 +60,11 @@ CrtParams makeParams(std::initializer_list<std::pair<const char *, float>> value
     return p;
 }
 
-// Keep in sync with preview/template.html and crt-ayar.
+// Keep in sync with preview/template.html and crt-glass.
 const std::array<Preset, 6> &presets()
 {
     static const std::array<Preset, 6> list{{
-        {"ince", makeParams({})},
+        {"subtle", makeParams({})},
         {"arcade", makeParams({{"curvature", 0.035f}, {"corner", 32}, {"scan", 0.40f}, {"scanSize", 4}, {"mask", 0.55f}, {"maskSize", 2},
                                {"bloom", 0.30f}, {"bloomRadius", 3}, {"glare", 0.20f}, {"vignette", 0.40f}, {"brightness", 1.45f}, {"aberration", 1.0f}})},
         {"tv", makeParams({{"curvature", 0.05f}, {"corner", 60}, {"bezel", 40}, {"scan", 0.40f}, {"scanSize", 3}, {"mask", 0.40f}, {"maskSize", 2},
@@ -72,7 +72,7 @@ const std::array<Preset, 6> &presets()
         {"retro", makeParams({{"curvature", 0.05f}, {"corner", 60}, {"bezel", 40}, {"scan", 0.45f}, {"scanSize", 3}, {"mask", 0.45f}, {"maskSize", 2},
                               {"bloom", 0.45f}, {"bloomRadius", 4}, {"glare", 0.60f}, {"vignette", 0.60f}, {"brightness", 1.45f}, {"aberration", 1.5f},
                               {"noise", 0.06f}, {"flicker", 0.08f}})},
-        {"yesil", makeParams({{"curvature", 0.04f}, {"corner", 40}, {"scan", 0.50f}, {"mask", 0.20f}, {"bloom", 0.50f}, {"bloomRadius", 3},
+        {"green", makeParams({{"curvature", 0.04f}, {"corner", 40}, {"scan", 0.50f}, {"mask", 0.20f}, {"bloom", 0.50f}, {"bloomRadius", 3},
                               {"glare", 0.30f}, {"vignette", 0.45f}, {"brightness", 1.30f}, {"aberration", 0.0f}, {"mono", 1.0f}},
                              {0.25f, 1.0f, 0.40f})},
         {"amber", makeParams({{"curvature", 0.04f}, {"corner", 40}, {"scan", 0.50f}, {"mask", 0.20f}, {"bloom", 0.50f}, {"bloomRadius", 3},
@@ -105,7 +105,7 @@ CrtEffect::CrtEffect()
 {
     QAction *toggleAction = new QAction(this);
     toggleAction->setObjectName(QStringLiteral("ToggleCRTGlass"));
-    toggleAction->setText(QStringLiteral("CRT Glass: aç/kapat"));
+    toggleAction->setText(QStringLiteral("CRT Glass: Toggle"));
     const QList<QKeySequence> toggleShortcut{QKeySequence(Qt::META | Qt::CTRL | Qt::Key_C)};
     KGlobalAccel::self()->setDefaultShortcut(toggleAction, toggleShortcut);
     KGlobalAccel::self()->setShortcut(toggleAction, toggleShortcut);
@@ -113,7 +113,7 @@ CrtEffect::CrtEffect()
 
     QAction *presetAction = new QAction(this);
     presetAction->setObjectName(QStringLiteral("NextCRTGlassPreset"));
-    presetAction->setText(QStringLiteral("CRT Glass: sonraki preset"));
+    presetAction->setText(QStringLiteral("CRT Glass: Next Preset"));
     const QList<QKeySequence> presetShortcut{QKeySequence(Qt::META | Qt::CTRL | Qt::Key_X)};
     KGlobalAccel::self()->setDefaultShortcut(presetAction, presetShortcut);
     KGlobalAccel::self()->setShortcut(presetAction, presetShortcut);
@@ -146,7 +146,7 @@ void CrtEffect::reconfigure(ReconfigureFlags)
     const KConfigGroup group = config->group(QStringLiteral("Effect-crt"));
 
     // Preset first, then any individual key in kwinrc overrides it.
-    const QString presetName = group.readEntry("Preset", QStringLiteral("ince"));
+    const QString presetName = group.readEntry("Preset", QStringLiteral("subtle"));
     const Preset &preset = findPreset(presetName);
     m_preset = QLatin1String(preset.name);
     CrtParams p = preset.params;

@@ -21,7 +21,7 @@ jobs:
       - name: Install build dependencies
         run: pacman -Syu --noconfirm --needed base-devel git cmake extra-cmake-modules kwin vulkan-headers kdialog
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build
         run: |
@@ -29,7 +29,7 @@ jobs:
           cmake --build build -j"$(nproc)"
 
       - name: Check scripts
-        run: bash -n install.sh && bash -n crt-ayar
+        run: bash -n install.sh && bash -n crt-glass
 
       - name: Build Arch package
         run: |
@@ -47,7 +47,7 @@ jobs:
           cp packaging/arch/*.pkg.tar.zst dist/
           echo "KWIN_VERSION=${kwin}" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: crt-glass-kwin-${{ env.KWIN_VERSION }}
           path: dist/*
@@ -58,5 +58,5 @@ jobs:
         with:
           files: dist/*
           body: |
-            KWin ${{ env.KWIN_VERSION }} (Arch) için derlendi. Hazır .so yalnızca bu KWin sürümüyle çalışır;
-            başka bir sürümde README'deki gibi kendi makinende derle.
+            Built against KWin ${{ env.KWIN_VERSION }} (Arch). The prebuilt .so only loads into that exact KWin
+            version; on anything else, build it on your machine as described in the README.

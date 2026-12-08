@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>CRT Glass – shader önizleme</title>
+<title>CRT Glass – shader preview</title>
 <style>
   body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; display: flex; gap: 16px; padding: 16px; flex-wrap: wrap; }
   canvas { background: #000; max-width: 100%; }
@@ -21,7 +21,7 @@
   <div class="presets" id="presets"></div>
   <input type="file" id="file" accept="image/*">
   <div id="sliders"></div>
-  <div>kwinrc için ([Effect-crt]):</div>
+  <div>For kwinrc ([Effect-crt]), or run with crt-glass set:</div>
   <pre id="cfg"></pre>
 </div>
 <script>
@@ -52,12 +52,12 @@ const TV = { curvature: 0.05, cornerRadius: 60, bezelSize: 40, scanlineStrength:
 const MONO = { curvature: 0.04, cornerRadius: 40, scanlineStrength: 0.50, maskStrength: 0.20, bloomStrength: 0.50, bloomRadius: 3,
   glare: 0.30, vignette: 0.45, brightness: 1.30, aberration: 0, monochrome: 1 };
 const PRESETS = {
-  ince: {},
+  subtle: {},
   arcade: { curvature: 0.035, cornerRadius: 32, scanlineStrength: 0.40, scanlineSize: 4, maskStrength: 0.55, maskSize: 2,
     bloomStrength: 0.30, bloomRadius: 3, glare: 0.20, vignette: 0.40, brightness: 1.45, aberration: 1.0 },
   tv: TV,
   retro: { ...TV, scanlineStrength: 0.45, maskStrength: 0.45, vignette: 0.60, brightness: 1.45, aberration: 1.5, noise: 0.06, flicker: 0.08 },
-  yesil: { ...MONO, tint: [0.25, 1.0, 0.40] },
+  green: { ...MONO, tint: [0.25, 1.0, 0.40] },
   amber: { ...MONO, tint: [1.0, 0.62, 0.15] },
 };
 
@@ -245,7 +245,7 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-let values = {}, presetName = "ince";
+let values = {}, presetName = "subtle";
 const inputs = {};
 const sliders = document.getElementById("sliders");
 for (const [key, uni, min, max, step] of PARAMS) {
@@ -303,14 +303,14 @@ document.getElementById("file").onchange = e => {
   g.fillStyle = "#fff"; g.font = "bold 16px sans-serif"; g.fillText("Konsole — ~/kwin-crt", 175, 122);
   g.fillStyle = "#1e1e1e"; g.fillRect(170, 142, 600, 348);
   g.fillStyle = "#7fd17f"; g.font = "15px monospace";
-  ["$ cmake -B build", "-- Configuring done", "$ cmake --build build", "[100%] Built target kwin_effect_crt", "$ sudo cmake --install build", "$ echo 'merhaba CRT'", "merhaba CRT"].forEach((t, i) => g.fillText(t, 182, 170 + i * 22));
+  ["$ cmake -B build", "-- Configuring done", "$ cmake --build build", "[100%] Built target kwin_effect_crt", "$ sudo cmake --install build", "$ echo 'hello CRT'", "hello CRT"].forEach((t, i) => g.fillText(t, 182, 170 + i * 22));
   g.fillStyle = "#6fd0ff"; g.font = "bold 72px monospace"; g.fillText("CRT", 900, 240);
   g.font = "bold 28px monospace"; g.fillText("GLASS", 920, 290);
   g.fillStyle = "#f5c542"; g.beginPath(); g.arc(1000, 420, 60, 0, 7); g.fill();
   g.fillStyle = "rgba(20,20,28,.92)"; g.fillRect(0, h - 44, w, 44);
   ["#e74c3c", "#2ecc71", "#3498db", "#f1c40f"].forEach((c, i) => { g.fillStyle = c; g.fillRect(12 + i * 44, h - 36, 30, 28); });
   g.fillStyle = "#fff"; g.font = "15px sans-serif"; g.fillText("16:13", w - 60, h - 16);
-  setPreset("ince");
+  setPreset("subtle");
   const img = new Image(); img.onload = () => load(img); img.src = cv.toDataURL();
 })();
 </script>

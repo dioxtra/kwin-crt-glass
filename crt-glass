@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# CRT Glass control tool.
+#   crt-glass                  preset picker (kdialog)
+#   crt-glass <preset>         switch preset: subtle arcade tv retro green amber
+#   crt-glass list             list presets
+#   crt-glass set Glare 0.8    override one value on top of the preset
+#   crt-glass reset            drop all overrides, keep the preset
+#   crt-glass on               enable / reload the effect (run after installing or rebuilding)
+#   crt-glass off              disable the effect
+set -euo pipefail
+
+QDBUS=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || true)
+if [[ -z "$QDBUS" ]]; then
+    echo "qdbus not found (install qt6-tools / qdbus-qt6)." >&2
+    exit 1
+fi
+
+PRESETS=(subtle arcade tv retro green amber)
+KEYS=(Curvature CornerRadius BezelSize ScanlineStrength ScanlineSize MaskStrength MaskSize BloomStrength
+      BloomRadius Glare Vignette Brightness Aberration Monochrome Tint Noise Flicker)
+
+describe() {
+    case $1 in
+        subtle) echo "Subtle: light curvature, fine mask, readable (default)";;
+        arcade) echo "Arcade: coarse phosphor mask, strong scanlines";;
+        tv)     echo "TV: bezel, glass glare, heavy bloom";;
+        retro)  echo "Retro: TV plus grain and flicker (redraws every frame)";;
+        green)  echo "Green phosphor terminal";;
+        amber)  echo "Amber phosphor terminal";;
+    esac
+}
+
+reload() { "$QDBUS" org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect crt >/dev/null; }
+clear_overrides() {
+    for k in "${KEYS[@]}"; do kwriteconfig6 --file kwinrc --group Effect-crt --key "$k" --delete; done
+}
+set_preset() {
+    clear_overrides
+    kwriteconfig6 --file kwinrc --group Effect-crt --key Preset "$1"
+    reload
+    echo "Preset: $1"
+}
+
+case "${1:-}" in
+    "")
+        current=$(kreadconfig6 --file kwinrc --group Effect-crt --key Preset --default subtle)
+        args=()
+        for p in "${PRESETS[@]}"; do
+            [[ $p == "$current" ]] && state=on || state=off
+            args+=("$p" "$(describe "$p")" "$state")
+        done
+        choice=$(kdialog --title "CRT Glass" --radiolist "Choose a preset:" "${args[@]}") || exit 0
+        set_preset "$choice"
+        ;;
+    list)
+        for p in "${PRESETS[@]}"; do printf '%-8s %s\n' "$p" "$(describe "$p")"; done
+        ;;
+    set)
+        [[ $# -eq 3 ]] || { echo "usage: crt-glass set <Key> <value>" >&2; exit 1; }
+        printf '%s\n' "${KEYS[@]}" | grep -qx "$2" || { echo "Unknown key: $2 (${KEYS[*]})" >&2; exit 1; }
+        kwriteconfig6 --file kwinrc --group Effect-crt --key "$2" "$3"
+        reload
+        ;;
+    reset)
+        clear_overrides
+        reload
+        ;;
+    on)
+        kwriteconfig6 --file kwinrc --group Plugins --key crtEnabled true
+        # A running KWin keeps the old plugin loaded: unload first so a rebuild takes effect.
+        "$QDBUS" org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect crt >/dev/null 2>&1 || true
+        if "$QDBUS" org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect crt | grep -q true; then
+            echo "CRT Glass is on. Meta+Ctrl+C toggles it, Meta+Ctrl+X cycles presets."
+        else
+            echo "KWin could not load the effect. Check: journalctl --user -b | grep -i crt" >&2
+            exit 1
+        fi
+        ;;
+    off)
+        kwriteconfig6 --file kwinrc --group Plugins --key crtEnabled false
+        "$QDBUS" org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect crt >/dev/null 2>&1 || true
+        echo "CRT Glass is off."
+        ;;
+    -h|--help|help)
+        sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+    *)
+        printf '%s\n' "${PRESETS[@]}" | grep -qx "$1" || { echo "Unknown preset: $1 (${PRESETS[*]})" >&2; exit 1; }
+        set_preset "$1"
+        ;;
+esac

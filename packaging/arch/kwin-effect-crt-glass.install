@@ -1,12 +1,12 @@
 post_install() {
-    echo "CRT Glass kuruldu. Açmak için (kendi kullanıcınla, sudo'suz):  crt-ayar ac"
-    echo "Meta+Ctrl+C aç/kapat, Meta+Ctrl+X sonraki preset."
+    echo "CRT Glass installed. Turn it on as your own user (no sudo):  crt-glass on"
+    echo "Meta+Ctrl+C toggles it, Meta+Ctrl+X cycles presets."
 }
 
 post_upgrade() {
-    echo "CRT Glass güncellendi. Yeni sürümü yüklemek için:  crt-ayar ac"
+    echo "CRT Glass updated. Load the new build with:  crt-glass on"
 }
 
 pre_remove() {
-    echo "Kaldırmadan önce kapatmak için:  crt-ayar kapat"
+    echo "To unload it before removal, run as your user:  crt-glass off"
 }

@@ -1,96 +1,116 @@
-# CRT Glass: KWin efekti
+# CRT Glass
 
-Tüm ekranı ShaderGlass gibi bir CRT camının arkasından gösteren KDE Plasma (KWin) efekti.
-OpenGL compositing ile çalışır. **KWin 6.8 veya üstü gerekir** (KWin 6.8.4'e karşı derlendi).
-Plasma 6.8 öncesinin eklenti API'si farklı; eski sürümde derlemek gerekirse ayrıca uyarlanmalı.
+A full-screen CRT effect for KDE Plasma. It puts your whole desktop behind a CRT tube, in the spirit of
+[ShaderGlass](https://github.com/mausimus/ShaderGlass) on Windows, but as a native KWin effect: no overlay
+window, no screen capture, and it works on Wayland.
 
-Efektler: RGB fosfor slot-mask, tarama çizgileri, bombe (varsayılan hafif), yuvarlak tüp köşeleri,
-bloom/parlama, cam yansıması, plastik çerçeve, vinyet, kenarlarda renk kayması, yeşil/amber monokrom,
-kumlanma ve titreme.
+- RGB phosphor slot mask and scanlines
+- Subtle barrel curvature with rounded tube corners (off by default if you set `Curvature=0`)
+- Phosphor bloom, glass glare and an optional plastic bezel
+- Vignette and chromatic aberration at the edges
+- Green and amber monochrome phosphor presets
+- Optional grain and flicker
+- Six presets, switchable with a shortcut
 
-## Kurulum
+Requires **KWin 6.8 or newer** with OpenGL compositing. Tested to build against KWin 6.8.4.
 
-Eklenti senin makinende, senin KWin'ine karşı derlenir: KWin eklentileri yalnızca derlendikleri
-KWin sürümüyle çalışır. **Plasma güncellemesinden sonra aynı komutla yeniden derle.**
+## Install
+
+KWin plugins only load into the exact KWin version they were compiled against, so CRT Glass is built on
+your machine. **Rebuild after every Plasma update** with the same command.
 
 ```bash
 git clone https://github.com/dioxtra/kwin-crt-glass.git
 cd kwin-crt-glass
 ```
 
-**Arch / CachyOS / EndeavourOS** (pacman paketi olarak, `pacman -R kwin-effect-crt-glass` ile kaldırılır):
+**Arch, CachyOS, EndeavourOS** (installs as a pacman package, remove with `pacman -R kwin-effect-crt-glass`):
 
 ```bash
-cd packaging/arch && makepkg -si && crt-ayar ac
+cd packaging/arch && makepkg -si && crt-glass on
 ```
 
-**Diğer dağıtımlar:**
+**Fedora, openSUSE, Debian/Ubuntu (and Arch)**:
 
 ```bash
-bash install.sh --deps   # ilk sefer: derleme bağımlılıklarını da kurar (Fedora/openSUSE/Debian/Arch)
-bash install.sh          # sonraki derlemeler
+bash install.sh --deps   # first time: also installs the build dependencies
+bash install.sh          # later rebuilds
 ```
 
-GitHub Actions her push'ta ve her pazartesi Arch'ın en yeni KWin'ine karşı derler; kırmızıya dönerse
-yeni KWin API'yi değiştirmiş demektir. `v*` etiketi atınca derlenen dosyalar Releases'a konur.
+Build dependencies, if you'd rather install them yourself: CMake, extra-cmake-modules, a C++20 compiler,
+KWin development headers, Qt 6, KF6 GlobalAccel / Config / CoreAddons, libepoxy and the Vulkan headers.
 
-## Kullanım
+## Usage
 
-| Kısayol | İş |
+| Shortcut | Action |
 |---|---|
-| `Meta+Ctrl+C` | aç / kapat |
-| `Meta+Ctrl+X` | sonraki preset |
+| `Meta+Ctrl+C` | toggle the effect |
+| `Meta+Ctrl+X` | next preset |
 
-Kısayolları Sistem Ayarları → Klavye → Kısayollar → KWin altından değiştirebilirsin.
+Change them in System Settings → Keyboard → Shortcuts → KWin. The effect also shows up in
+System Settings → Desktop Effects as "CRT Glass".
 
 ```bash
-crt-ayar               # kdialog ile preset seç
-crt-ayar tv            # doğrudan preset
-crt-ayar set Glare 0.8 # presetin üstüne tek bir değer yaz
-crt-ayar reset         # yazılan değerleri sil
-crt-ayar ac            # efekti etkinleştir / yeniden derledikten sonra yeniden yükle
-crt-ayar kapat         # efekti devre dışı bırak
+crt-glass                # preset picker
+crt-glass tv             # switch preset directly
+crt-glass list           # list presets
+crt-glass set Glare 0.8  # override a single value on top of the preset
+crt-glass reset          # drop all overrides
+crt-glass on             # enable, or reload after a rebuild
+crt-glass off            # disable
 ```
 
-Efektin kendisi Sistem Ayarları → Masaüstü Efektleri listesinde "CRT Glass" olarak da görünür.
+## Presets
 
-## Presetler
-
-| Preset | Görünüm |
+| Preset | Look |
 |---|---|
-| `ince` | varsayılan; hafif bombe, ince ızgara, okunaklı |
-| `arcade` | iri fosfor ızgarası ve tarama çizgileri (1. örnek görsel) |
-| `tv` | çerçeve, cam yansıması, güçlü parlama (2. örnek görsel) |
-| `retro` | `tv` ile aynı, üstüne kumlanma ve titreme |
-| `yesil` / `amber` | tek renkli fosfor terminali |
+| `subtle` | default: light curvature, fine mask, text stays readable |
+| `arcade` | coarse phosphor mask and strong scanlines |
+| `tv` | bezel, glass glare, heavy bloom |
+| `retro` | `tv` plus grain and flicker |
+| `green`, `amber` | monochrome phosphor terminal |
 
-## Ayarlar (`~/.config/kwinrc`, `[Effect-crt]`)
+## Tuning
 
-`Preset` seçilir, aşağıdaki anahtarlardan yazılanlar onu ezer.
-En kolay yol: `preview/index.html` dosyasını tarayıcıda aç, kaydırıcılarla ayarla, alttaki metni kopyala.
+Open `preview/index.html` in a browser. It runs the exact same shader on a sample desktop (or on a
+screenshot you load) with a slider for every setting, and prints the matching config lines.
 
-| Anahtar | Aralık | Not |
+Settings live in `~/.config/kwinrc` under `[Effect-crt]`. `Preset` picks the base look and any key below
+overrides it. `crt-glass set` writes them and reloads the effect for you.
+
+| Key | Range | Notes |
 |---|---|---|
-| `Curvature` | 0–0.15 | bombe; 0 = düz |
-| `CornerRadius` | px | tüp köşe yuvarlaklığı |
-| `BezelSize` | px | çerçeve; görüntüyü küçültür (aşağıya bak) |
+| `Curvature` | 0–0.15 | 0 = flat |
+| `CornerRadius` | px | rounded tube corners |
+| `BezelSize` | px | plastic frame; shrinks the picture (see below) |
 | `ScanlineStrength`, `ScanlineSize` | 0–1, px | |
-| `MaskStrength`, `MaskSize` | 0–1, px | fosfor ızgarası; `MaskSize=2` iri ızgara |
-| `BloomStrength`, `BloomRadius` | 0–1, px | parlama |
-| `Glare` | 0–1 | cam yansıması |
+| `MaskStrength`, `MaskSize` | 0–1, px | `MaskSize=2` gives a coarse mask |
+| `BloomStrength`, `BloomRadius` | 0–1, px | |
+| `Glare` | 0–1 | reflection on the glass |
 | `Vignette`, `Brightness`, `Aberration` | | |
-| `Monochrome`, `Tint` | 0–1, `r,g,b` | örn. `Tint=0.25,1,0.4` |
-| `Noise`, `Flicker` | 0–0.3, 0–0.5 | 0'dan büyükse her kare yeniden çizilir (pil yer) |
+| `Monochrome`, `Tint` | 0–1, `r,g,b` | e.g. `Tint=0.25,1,0.4` |
+| `Noise`, `Flicker` | 0–0.3, 0–0.5 | above 0 the screen is redrawn every frame |
 
-Değişiklik sonrası: `qdbus6 org.kde.KWin /Effects reconfigureEffect crt` (crt-ayar bunu kendisi yapar).
+## Known limitations
 
-## Bilinen sınırlar
+- **Pointer offset.** Curvature and the bezel move the picture, but clicks still land on the real
+  position. With the default curvature the offset is a few pixels in the corners; a large `BezelSize`
+  makes it noticeable near the edges. The hardware cursor isn't drawn through the shader; to have it
+  warped too, add `KWIN_FORCE_SW_CURSOR=1` to `/etc/environment` and log in again.
+- **Photosensitivity.** `Flicker` and the `retro` preset flash the screen. They are off in every other preset.
+- **Fullscreen games** lose direct scanout while the effect is on, which costs some GPU time.
+  Toggle it off with `Meta+Ctrl+C` while gaming.
+- **HDR** output is clipped, because the intermediate buffer is 8-bit.
+- **Older Plasma.** KWin's plugin API changed a lot during Plasma 6; versions before 6.8 won't build.
 
-- **Fare imleci ile görüntü kayması:** Bombe ve çerçeve görüntüyü kaydırır, tıklama ise gerçek konumda olur.
-  Hafif bombede fark yalnızca köşelerde birkaç piksel. `BezelSize` büyüdükçe kenarlarda artar.
-  Donanım imleci shader'dan geçmez; imlecin de bükülmesini istersen `/etc/environment` içine
-  `KWIN_FORCE_SW_CURSOR=1` ekleyip oturumu yeniden başlat.
-- Etkin olduğu sürece tam ekran oyunlarda direct scanout kapanır (biraz daha fazla GPU yükü).
-- HDR çıkışta ara doku 8 bit olduğu için HDR aralığı kırpılır.
-- KWin'in eklenti API'si Plasma 6 sürümleri arasında değişebiliyor. Derleme hata verirse hata çıktısını
-  ve `kwin --version` çıktısını gönder, o sürüme uyarlarız.
+## How it works
+
+The effect renders the whole output into an offscreen texture each frame, then draws it back through a
+single fragment shader (`src/crtshader.h`). The phosphor mask uses physical screen pixels, so it stays
+sharp at any scale factor.
+
+CI builds every push, and every Monday, against Arch's newest KWin, so API breaks show up before you update.
+
+## License
+
+GPL-2.0-or-later, like KWin itself.
