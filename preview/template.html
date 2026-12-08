@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>CRT Glass – shader önizleme</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; display: flex; gap: 16px; padding: 16px; flex-wrap: wrap; }
+  canvas { background: #000; max-width: 100%; }
+  .panel { min-width: 280px; display: grid; gap: 6px; align-content: start; }
+  label { display: grid; grid-template-columns: 130px 1fr 48px; gap: 6px; align-items: center; }
+  output { text-align: right; font-variant-numeric: tabular-nums; }
+  .presets { display: flex; gap: 4px; flex-wrap: wrap; }
+  .presets button { background: #222; color: #ddd; border: 1px solid #444; padding: 4px 10px; cursor: pointer; }
+  .presets button.on { background: #2b5797; border-color: #5b87c7; }
+  pre { background: #1b1b1b; padding: 8px; white-space: pre-wrap; user-select: all; margin: 0; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="panel">
+  <div class="presets" id="presets"></div>
+  <input type="file" id="file" accept="image/*">
+  <div id="sliders"></div>
+  <div>kwinrc için ([Effect-crt]):</div>
+  <pre id="cfg"></pre>
+</div>
+<script>
+// [kwinrc key, uniform, min, max, step]
+const PARAMS = [
+  ["Curvature", "curvature", 0, 0.15, 0.005],
+  ["CornerRadius", "cornerRadius", 0, 100, 1],
+  ["BezelSize", "bezelSize", 0, 120, 1],
+  ["ScanlineStrength", "scanlineStrength", 0, 1, 0.01],
+  ["ScanlineSize", "scanlineSize", 1, 8, 0.5],
+  ["MaskStrength", "maskStrength", 0, 1, 0.01],
+  ["MaskSize", "maskSize", 1, 4, 1],
+  ["BloomStrength", "bloomStrength", 0, 1, 0.01],
+  ["BloomRadius", "bloomRadius", 0, 10, 0.5],
+  ["Glare", "glare", 0, 1, 0.01],
+  ["Vignette", "vignette", 0, 1, 0.01],
+  ["Brightness", "brightness", 0.5, 2, 0.01],
+  ["Aberration", "aberration", 0, 4, 0.1],
+  ["Monochrome", "monochrome", 0, 1, 0.01],
+  ["Noise", "noise", 0, 0.3, 0.005],
+  ["Flicker", "flicker", 0, 0.5, 0.01],
+];
+// Same values as presets() in src/crteffect.cpp.
+const BASE = { curvature: 0.03, cornerRadius: 28, bezelSize: 0, scanlineStrength: 0.30, scanlineSize: 3, maskStrength: 0.35, maskSize: 1,
+  bloomStrength: 0.15, bloomRadius: 2, glare: 0.25, vignette: 0.35, brightness: 1.25, aberration: 0.8, monochrome: 0, noise: 0, flicker: 0, tint: [1, 1, 1] };
+const TV = { curvature: 0.05, cornerRadius: 60, bezelSize: 40, scanlineStrength: 0.40, scanlineSize: 3, maskStrength: 0.40, maskSize: 2,
+  bloomStrength: 0.45, bloomRadius: 4, glare: 0.60, vignette: 0.55, brightness: 1.40, aberration: 1.2 };
+const MONO = { curvature: 0.04, cornerRadius: 40, scanlineStrength: 0.50, maskStrength: 0.20, bloomStrength: 0.50, bloomRadius: 3,
+  glare: 0.30, vignette: 0.45, brightness: 1.30, aberration: 0, monochrome: 1 };
+const PRESETS = {
+  ince: {},
+  arcade: { curvature: 0.035, cornerRadius: 32, scanlineStrength: 0.40, scanlineSize: 4, maskStrength: 0.55, maskSize: 2,
+    bloomStrength: 0.30, bloomRadius: 3, glare: 0.20, vignette: 0.40, brightness: 1.45, aberration: 1.0 },
+  tv: TV,
+  retro: { ...TV, scanlineStrength: 0.45, maskStrength: 0.45, vignette: 0.60, brightness: 1.45, aberration: 1.5, noise: 0.06, flicker: 0.08 },
+  yesil: { ...MONO, tint: [0.25, 1.0, 0.40] },
+  amber: { ...MONO, tint: [1.0, 0.62, 0.15] },
+};
+
+// Same shader as src/crtshader.h, with the version line swapped for WebGL2.
+const FRAG = `__SHADER__`.replace("#version 140", "#version 300 es\nprecision highp float;");
+const VERT = `#version 300 es
+in vec2 pos; out vec2 texcoord0;
+void main(){ texcoord0 = vec2(pos.x*0.5+0.5, 0.5-pos.y*0.5); gl_Position = vec4(pos,0.,1.); }`;
+
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true });
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { document.body.prepend(gl.getShaderInfoLog(s)); throw gl.getShaderInfoLog(s); } return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
+gl.linkProgram(prog); gl.useProgram(prog);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, "pos"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+let values = {}, presetName = "ince";
+const inputs = {};
+const sliders = document.getElementById("sliders");
+for (const [key, uni, min, max, step] of PARAMS) {
+  const l = document.createElement("label");
+  l.innerHTML = `<span>${key}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
+  const input = l.querySelector("input"), out = l.querySelector("output");
+  input.oninput = () => { values[uni] = +input.value; out.textContent = input.value; draw(); };
+  inputs[uni] = [input, out];
+  sliders.append(l);
+}
+const presetBox = document.getElementById("presets");
+for (const name in PRESETS) {
+  const b = document.createElement("button"); b.textContent = name; b.dataset.name = name;
+  b.onclick = () => setPreset(name); presetBox.append(b);
+}
+function setPreset(name) {
+  presetName = name;
+  values = { ...BASE, ...PRESETS[name] };
+  for (const uni in inputs) { inputs[uni][0].value = values[uni]; inputs[uni][1].textContent = values[uni]; }
+  presetBox.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.name === name));
+  draw();
+}
+
+const t0 = performance.now();
+function draw() {
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.uniform2f(gl.getUniformLocation(prog, "resolution"), canvas.width, canvas.height);
+  gl.uniform1f(gl.getUniformLocation(prog, "time"), (performance.now() - t0) / 1000);
+  for (const k in values) if (k !== "tint") gl.uniform1f(gl.getUniformLocation(prog, k), values[k]);
+  gl.uniform3fv(gl.getUniformLocation(prog, "tint"), values.tint);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const base = { ...BASE, ...PRESETS[presetName] };
+  const changed = PARAMS.filter(p => values[p[1]] !== base[p[1]]).map(p => `${p[0]}=${values[p[1]]}`);
+  document.getElementById("cfg").textContent = [`Preset=${presetName}`, ...changed].join("\n");
+}
+(function loop() { if (values.noise > 0 || values.flicker > 0) draw(); requestAnimationFrame(loop); })();
+
+function load(img) {
+  canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  draw();
+}
+document.getElementById("file").onchange = e => {
+  const img = new Image(); img.onload = () => load(img); img.src = URL.createObjectURL(e.target.files[0]);
+};
+
+// Default: a simple fake desktop at 1280x720 (pick a real screenshot above for a better test).
+(function fakeDesktop() {
+  const w = 1280, h = 720, cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const g = cv.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, w, h); grad.addColorStop(0, "#0b1a3a"); grad.addColorStop(1, "#1d3f7a");
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#e8e8e8"; g.fillRect(160, 100, 620, 400);
+  g.fillStyle = "#2b5797"; g.fillRect(160, 100, 620, 32);
+  g.fillStyle = "#fff"; g.font = "bold 16px sans-serif"; g.fillText("Konsole — ~/kwin-crt", 175, 122);
+  g.fillStyle = "#1e1e1e"; g.fillRect(170, 142, 600, 348);
+  g.fillStyle = "#7fd17f"; g.font = "15px monospace";
+  ["$ cmake -B build", "-- Configuring done", "$ cmake --build build", "[100%] Built target kwin_effect_crt", "$ sudo cmake --install build", "$ echo 'merhaba CRT'", "merhaba CRT"].forEach((t, i) => g.fillText(t, 182, 170 + i * 22));
+  g.fillStyle = "#6fd0ff"; g.font = "bold 72px monospace"; g.fillText("CRT", 900, 240);
+  g.font = "bold 28px monospace"; g.fillText("GLASS", 920, 290);
+  g.fillStyle = "#f5c542"; g.beginPath(); g.arc(1000, 420, 60, 0, 7); g.fill();
+  g.fillStyle = "rgba(20,20,28,.92)"; g.fillRect(0, h - 44, w, 44);
+  ["#e74c3c", "#2ecc71", "#3498db", "#f1c40f"].forEach((c, i) => { g.fillStyle = c; g.fillRect(12 + i * 44, h - 36, 30, 28); });
+  g.fillStyle = "#fff"; g.font = "15px sans-serif"; g.fillText("16:13", w - 60, h - 16);
+  setPreset("ince");
+  const img = new Image(); img.onload = () => load(img); img.src = cv.toDataURL();
+})();
+</script>
+</body>
+</html>

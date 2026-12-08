@@ -1,0 +1,7 @@
+build/
+dist/
+packaging/arch/src/
+packaging/arch/pkg/
+packaging/arch/build/
+*.pkg.tar.*
+*.log

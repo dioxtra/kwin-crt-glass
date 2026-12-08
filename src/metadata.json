@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Category": "Appearance",
+        "Description": "Whole-screen CRT glass: phosphor slot mask, scanlines, subtle curvature and vignette. Toggle with Meta+Ctrl+C.",
+        "EnabledByDefault": false,
+        "Id": "crt",
+        "License": "GPL",
+        "Name": "CRT Glass"
+    }
+}

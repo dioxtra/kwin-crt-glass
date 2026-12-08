@@ -1,0 +1,2 @@
+# Shell scripts and build files must keep LF endings on Windows checkouts.
+* text=auto eol=lf

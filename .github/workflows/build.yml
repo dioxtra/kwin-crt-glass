@@ -1,0 +1,62 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  # Weekly build against Arch's newest KWin, to catch API breaks before you update.
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git cmake extra-cmake-modules kwin vulkan-headers kdialog
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)"
+
+      - name: Check scripts
+        run: bash -n install.sh && bash -n crt-ayar
+
+      - name: Build Arch package
+        run: |
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd packaging/arch
+          su builder -c 'makepkg --nodeps --noconfirm'
+
+      - name: Collect artifacts
+        run: |
+          kwin=$(pacman -Q kwin | cut -d' ' -f2)
+          mkdir dist
+          cp build/bin/kwin/effects/plugins/kwin_effect_crt.so "dist/kwin_effect_crt-kwin-${kwin}.so"
+          cp packaging/arch/*.pkg.tar.zst dist/
+          echo "KWIN_VERSION=${kwin}" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crt-glass-kwin-${{ env.KWIN_VERSION }}
+          path: dist/*
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          body: |
+            KWin ${{ env.KWIN_VERSION }} (Arch) için derlendi. Hazır .so yalnızca bu KWin sürümüyle çalışır;
+            başka bir sürümde README'deki gibi kendi makinende derle.
