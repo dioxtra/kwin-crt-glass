@@ -35,10 +35,13 @@ jobs:
         run: |
           mkdir -p dist/shader-test
           useradd -m tester
-          for p in crt-lottes crt-guest-advanced-fast zfast-crt; do
-            su tester -c "LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/bin/slangtest \
-              /usr/share/libretro/shaders/shaders_slang/crt/$p.slangp /tmp/$p.png 2"
-            cp /tmp/$p.png dist/shader-test/
+          # GLES=1 is what KWin uses on Wayland; GLES=0 is desktop OpenGL.
+          for gles in 1 0; do
+            for p in crt-lottes crt-guest-advanced-fast zfast-crt; do
+              su tester -c "SLANGTEST_GLES=$gles LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/bin/slangtest \
+                /usr/share/libretro/shaders/shaders_slang/crt/$p.slangp /tmp/$p-gles$gles.png 2"
+              cp /tmp/$p-gles$gles.png dist/shader-test/
+            done
           done
 
       - name: Check scripts

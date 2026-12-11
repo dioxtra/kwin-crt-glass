@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFile>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -468,6 +469,17 @@ void CrtEffectConfig::updateModeWidgets()
     } else {
         status = QStringLiteral("Heavier presets cost more GPU time, especially at 4K. The first load of a preset takes a moment "
                                 "while it compiles.");
+    }
+
+    // What KWin itself last reported, for the saved settings.
+    QFile report(CrtGlass::statusFile());
+    if (m_savedRetroArch && report.open(QIODevice::ReadOnly)) {
+        const QStringList lines = QString::fromUtf8(report.readAll()).split(QLatin1Char('\n'));
+        if (lines.size() >= 2 && lines.at(0) == QLatin1String("ok")) {
+            status += QStringLiteral("<br>✔ KWin: %1").arg(lines.at(1).toHtmlEscaped());
+        } else if (lines.size() >= 2 && lines.at(0) == QLatin1String("error")) {
+            status += QStringLiteral("<br><b>⚠ KWin: %1</b>").arg(lines.at(1).toHtmlEscaped());
+        }
     }
     m_shaderStatus->setText(status);
 }

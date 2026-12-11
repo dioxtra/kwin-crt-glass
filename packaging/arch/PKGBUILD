@@ -2,7 +2,7 @@
 # Usage, from this folder:  makepkg -si
 # Rebuild after every KWin update: KWin plugins only load into the KWin they were built against.
 pkgname=kwin-effect-crt-glass
-pkgver=1.2.0
+pkgver=1.2.1
 pkgrel=1
 pkgdesc="ShaderGlass-like full-screen CRT effect for KWin (scanlines, phosphor mask, bloom, glass glare)"
 arch=('x86_64' 'aarch64')

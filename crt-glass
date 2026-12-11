@@ -11,6 +11,7 @@
 #   crt-glass shader NAME      use a RetroArch preset, e.g. crt-guest-advanced or a .slangp path
 #   crt-glass pixel 2          RetroArch mode: shrink the desktop 1-4x before the shader
 #   crt-glass builtin          back to the built-in CRT Glass shader
+#   crt-glass status           what KWin last reported about the RetroArch shader
 set -euo pipefail
 
 QDBUS=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || true)
@@ -124,12 +125,25 @@ case "${1:-}" in
         kwriteconfig6 --file kwinrc --group Effect-crt --key Mode retroarch
         kwriteconfig6 --file kwinrc --group Effect-crt --key ShaderPreset "$preset"
         reload
-        echo "RetroArch shader: $preset (needs librashader; check journalctl --user -b | grep kwin-crt if nothing changes)"
+        echo "RetroArch shader: $preset"
+        sleep 1
+        f="${XDG_CACHE_HOME:-$HOME/.cache}/kwin-crt-status"
+        [[ -f $f ]] && echo "KWin: $(sed -n '2p' "$f")"
         ;;
     pixel)
         [[ ${2:-} =~ ^[1-4]$ ]] || { echo "usage: crt-glass pixel <1-4>" >&2; exit 1; }
         kwriteconfig6 --file kwinrc --group Effect-crt --key PixelSize "$2"
         reload
+        ;;
+    status)
+        f="${XDG_CACHE_HOME:-$HOME/.cache}/kwin-crt-status"
+        echo "Mode: $(kreadconfig6 --file kwinrc --group Effect-crt --key Mode --default builtin)"
+        if [[ -f $f ]]; then
+            sed -n '2p' "$f"
+            echo "(reported $(sed -n '3p' "$f"))"
+        else
+            echo "KWin has not reported anything yet. Is the effect on? (crt-glass on)"
+        fi
         ;;
     builtin)
         kwriteconfig6 --file kwinrc --group Effect-crt --key Mode builtin
@@ -137,7 +151,7 @@ case "${1:-}" in
         echo "Built-in CRT Glass shader"
         ;;
     -h|--help|help)
-        sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
         printf '%s\n' "${PRESETS[@]}" | grep -qx "$1" || { echo "Unknown preset: $1 (${PRESETS[*]})" >&2; exit 1; }

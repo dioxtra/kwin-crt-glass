@@ -17,6 +17,10 @@
 #include <KSharedConfig>
 
 #include <QAction>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QMatrix4x4>
 #include <QVector2D>
 
@@ -24,6 +28,26 @@
 
 namespace KWin
 {
+
+namespace
+{
+
+// Records the RetroArch shader's state for the settings page and `crt-glass status`.
+void reportStatus(const char *state, const QString &message)
+{
+    if (qstrcmp(state, "error") == 0) {
+        qWarning("kwin-crt: %s", qPrintable(message));
+    }
+    const QString path = CrtGlass::statusFile();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QByteArray(state) + '\n' + message.toUtf8() + '\n' + QDateTime::currentDateTime().toString(Qt::ISODate).toUtf8() + '\n');
+        file.commit();
+    }
+}
+
+} // namespace
 
 CrtEffect::CrtEffect()
 {
@@ -85,8 +109,10 @@ void CrtEffect::reconfigure(ReconfigureFlags)
     m_shaderPreset = resolved;
     m_pixelSize = pixelSize;
     if (m_retroArch && m_shaderPreset.isEmpty()) {
-        qWarning("kwin-crt: RetroArch shader preset \"%s\" not found, using the built-in shader", qPrintable(preset));
+        reportStatus("error", QStringLiteral("RetroArch shader preset \"%1\" not found, using the built-in shader").arg(preset));
         m_retroArchFailed = true;
+    } else if (!m_retroArch) {
+        reportStatus("off", QStringLiteral("Built-in CRT Glass shader in use"));
     }
 
     effects->addRepaintFull();
@@ -413,15 +439,19 @@ bool CrtEffect::paintRetroArch(const RenderTarget &renderTarget, const RenderVie
     if (!offscreen->chain) {
         offscreen->chain = CrtGlass::SlangChain::create(m_shaderPreset, &error);
         if (!offscreen->chain) {
-            qWarning("kwin-crt: could not load RetroArch shader %s: %s; using the built-in shader", qPrintable(m_shaderPreset), qPrintable(error));
+            reportStatus("error", QStringLiteral("Could not load %1: %2. Using the built-in shader.").arg(m_shaderPreset, error));
             m_retroArchFailed = true;
             effects->addRepaintFull();
             return paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
         }
         offscreen->frame = 0;
+        reportStatus("ok", QStringLiteral("Running %1 on %2 (%3)")
+                               .arg(QFileInfo(m_shaderPreset).completeBaseName(),
+                                    QString::fromLatin1(reinterpret_cast<const char *>(glGetString(GL_VERSION))),
+                                    QString::fromLatin1(reinterpret_cast<const char *>(glGetString(GL_RENDERER)))));
     }
     if (!offscreen->chain->render(input->texture(), inputSize, offscreen->result->texture(), size, ++offscreen->frame, &error)) {
-        qWarning("kwin-crt: RetroArch shader failed: %s; using the built-in shader", qPrintable(error));
+        reportStatus("error", QStringLiteral("%1 failed while drawing: %2. Using the built-in shader.").arg(m_shaderPreset, error));
         offscreen->chain.reset();
         m_retroArchFailed = true;
         effects->addRepaintFull();

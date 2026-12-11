@@ -136,6 +136,14 @@ inline QStringList shaderFolders()
     return folders;
 }
 
+// The effect writes what happened with the RetroArch shader here ("ok", "error" or
+// "off" on the first line, details on the second), so the settings page and
+// crt-glass can explain a silent fallback to the built-in shader.
+inline QString statusFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/kwin-crt-status");
+}
+
 // Turns "crt/crt-lottes.slangp" into a full path; returns an empty string if not found.
 inline QString resolveShaderPreset(const QString &preset)
 {

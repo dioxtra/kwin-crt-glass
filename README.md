@@ -101,9 +101,9 @@ crt-glass builtin                    # back to the built-in shader
   classic look; `1×` keeps text readable on 1080p.
 - **GPU cost:** `zfast-crt` and `crt-lottes` are light, `crt-guest-advanced` is moderate, `crt-royale` is
   heavy at 4K. The first load of a preset compiles it, which can freeze the screen for a moment.
-- If a preset fails to load, the effect falls back to the built-in shader and logs why:
-  `journalctl --user -b | grep kwin-crt`.
-- Needs desktop OpenGL 3.3+ (any Mesa or NVIDIA driver); on OpenGL ES-only systems the built-in shader is used.
+- If a preset fails to load, the effect falls back to the built-in shader. `crt-glass status` (or the
+  settings page) shows why; the journal has it too: `journalctl --user -b | grep kwin-crt`.
+- Works with KWin's OpenGL ES 3 renderer (the Wayland default) and with desktop OpenGL 3.3+.
 
 ## Presets
 

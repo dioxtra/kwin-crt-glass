@@ -137,7 +137,9 @@ public:
         glGetIntegerv(GL_BLEND_EQUATION_RGB, &m_blendEquation[0]);
         glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &m_blendEquation[1]);
         glGetBooleanv(GL_COLOR_WRITEMASK, m_colorMask.data());
-        for (size_t i = 0; i < kCaps.size(); ++i) {
+        // GL_FRAMEBUFFER_SRGB only exists on desktop OpenGL; KWin itself uses OpenGL ES.
+        m_capCount = epoxy_is_desktop_gl() ? kCaps.size() : kCaps.size() - 1;
+        for (size_t i = 0; i < m_capCount; ++i) {
             m_capEnabled[i] = glIsEnabled(kCaps[i]);
         }
     }
@@ -165,7 +167,7 @@ public:
         glBlendFuncSeparate(m_blend[0], m_blend[1], m_blend[2], m_blend[3]);
         glBlendEquationSeparate(m_blendEquation[0], m_blendEquation[1]);
         glColorMask(m_colorMask[0], m_colorMask[1], m_colorMask[2], m_colorMask[3]);
-        for (size_t i = 0; i < kCaps.size(); ++i) {
+        for (size_t i = 0; i < m_capCount; ++i) {
             if (m_capEnabled[i]) {
                 glEnable(kCaps[i]);
             } else {
@@ -197,6 +199,7 @@ private:
     std::array<GLint, 2> m_blendEquation{};
     std::array<GLboolean, 4> m_colorMask{};
     std::array<GLboolean, kCaps.size()> m_capEnabled{};
+    size_t m_capCount = 0;
 };
 
 } // namespace
@@ -250,8 +253,13 @@ std::unique_ptr<SlangChain> SlangChain::create(const QString &presetPath, QStrin
     if (!runtimeAvailable(error)) {
         return {};
     }
-    if (!epoxy_is_desktop_gl() || epoxy_gl_version() < 33) {
-        return fail(QStringLiteral("RetroArch shaders need desktop OpenGL 3.3 or newer"));
+    // KWin renders with OpenGL ES 3.x on Wayland; desktop GL is what other hosts use.
+    const bool desktop = epoxy_is_desktop_gl();
+    if (desktop ? epoxy_gl_version() < 33 : epoxy_gl_version() < 30) {
+        return fail(QStringLiteral("RetroArch shaders need OpenGL 3.3 or OpenGL ES 3.0 (have %1 %2.%3)")
+                        .arg(desktop ? QStringLiteral("OpenGL") : QStringLiteral("OpenGL ES"))
+                        .arg(epoxy_gl_version() / 10)
+                        .arg(epoxy_gl_version() % 10));
     }
 
     libra_shader_preset_t preset = nullptr;
@@ -261,9 +269,12 @@ std::unique_ptr<SlangChain> SlangChain::create(const QString &presetPath, QStrin
 
     filter_chain_gl_opt_t options{};
     options.version = LIBRASHADER_CURRENT_VERSION;
-    options.glsl_version = 330;
+    // 0 lets librashader pick the GLSL dialect from the context: "300 es" and up on
+    // OpenGL ES, the matching core version on desktop GL.
+    options.glsl_version = 0;
     // DSA is needed for librashader's shader cache, which makes later loads fast.
-    options.use_dsa = epoxy_gl_version() >= 45;
+    // It is desktop-only.
+    options.use_dsa = desktop && epoxy_gl_version() >= 45;
     options.force_no_mipmaps = false;
     options.disable_cache = false;
 

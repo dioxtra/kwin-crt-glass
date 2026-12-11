@@ -4,6 +4,7 @@
 // GL state survives the call.
 //
 //   slangtest <preset.slangp> <out.png> [pixel size] [input.png]
+// Set SLANGTEST_GLES=1 to use an OpenGL ES 3 context, which is what KWin uses.
 #include "../src/retroarch.h"
 
 #include <epoxy/egl.h>
@@ -74,7 +75,19 @@ GLuint makeTexture(const QSize &size, const void *pixels)
 bool makeContext()
 {
     EGLDisplay display = eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
-    if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr) || !eglBindAPI(EGL_OPENGL_API)) {
+    if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr)) {
+        return false;
+    }
+    if (qEnvironmentVariableIntValue("SLANGTEST_GLES")) {
+        // Like KWin: ask for ES 2 and take whatever newer version the driver gives.
+        const EGLint attribs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+        if (!eglBindAPI(EGL_OPENGL_ES_API)) {
+            return false;
+        }
+        EGLContext context = eglCreateContext(display, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, attribs);
+        return context != EGL_NO_CONTEXT && eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context);
+    }
+    if (!eglBindAPI(EGL_OPENGL_API)) {
         return false;
     }
     // Ask for 4.5 first, like KWin gets on Mesa, then fall back to 3.3.
