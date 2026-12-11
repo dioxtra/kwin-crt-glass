@@ -16,7 +16,7 @@ if [[ -z "$QDBUS" ]]; then
 fi
 
 PRESETS=(subtle arcade tv retro green amber)
-KEYS=(Curvature CornerRadius BezelSize ScanlineStrength ScanlineSize MaskStrength MaskSize BloomStrength
+KEYS=(Curvature CornerRadius BezelSize Sharpness ScanlineStrength ScanlineSize MaskStrength MaskSize BloomStrength
       BloomRadius Glare Vignette Brightness Aberration Monochrome Tint Noise Flicker)
 
 describe() {
@@ -57,7 +57,7 @@ case "${1:-}" in
         ;;
     set)
         [[ $# -eq 3 ]] || { echo "usage: crt-glass set <Key> <value>" >&2; exit 1; }
-        printf '%s\n' "${KEYS[@]}" DisableOnFullscreen | grep -qx "$2" || { echo "Unknown key: $2 (${KEYS[*]} DisableOnFullscreen)" >&2; exit 1; }
+        printf '%s\n' "${KEYS[@]}" DisableOnFullscreen DisabledScreens | grep -qx "$2" || { echo "Unknown key: $2 (${KEYS[*]} DisableOnFullscreen DisabledScreens)" >&2; exit 1; }
         kwriteconfig6 --file kwinrc --group Effect-crt --key "$2" "$3"
         reload
         ;;
@@ -69,6 +69,9 @@ case "${1:-}" in
         kwriteconfig6 --file kwinrc --group Plugins --key crtEnabled true
         # A running KWin keeps the old plugin loaded: unload first so a rebuild takes effect.
         "$QDBUS" org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect crt >/dev/null 2>&1 || true
+        # Builds before 1.1 registered under the id kwin_effect_crt; drop that copy if it is still running.
+        "$QDBUS" org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect kwin_effect_crt >/dev/null 2>&1 || true
+        kwriteconfig6 --file kwinrc --group Plugins --key kwin_effect_crtEnabled --delete
         if "$QDBUS" org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect crt | grep -q true; then
             echo "CRT Glass is on. Meta+Ctrl+C toggles it, Meta+Ctrl+X cycles presets."
         else

@@ -21,6 +21,10 @@ fi
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j"$(nproc)"
 sudo cmake --install build
+# Versions before 1.1 installed the effect as kwin_effect_crt.so, which KWin registered under the
+# wrong id. Remove it so it doesn't show up as a second, broken "CRT Glass".
+plugin=$(grep -m1 '/kwin/effects/plugins/crt\.so$' build/install_manifest.txt || true)
+[[ -n "$plugin" ]] && sudo rm -f "$(dirname "$plugin")/kwin_effect_crt.so"
 sudo install -Dm755 crt-glass /usr/local/bin/crt-glass
 
 echo

@@ -30,6 +30,7 @@ const PARAMS = [
   ["Curvature", "curvature", 0, 0.15, 0.005],
   ["CornerRadius", "cornerRadius", 0, 100, 1],
   ["BezelSize", "bezelSize", 0, 120, 1],
+  ["Sharpness", "sharpness", 0, 1, 0.05],
   ["ScanlineStrength", "scanlineStrength", 0, 1, 0.01],
   ["ScanlineSize", "scanlineSize", 1, 8, 0.5],
   ["MaskStrength", "maskStrength", 0, 1, 0.01],
@@ -44,8 +45,8 @@ const PARAMS = [
   ["Noise", "noise", 0, 0.3, 0.005],
   ["Flicker", "flicker", 0, 0.5, 0.01],
 ];
-// Same values as presets() in src/crteffect.cpp.
-const BASE = { curvature: 0.03, cornerRadius: 28, bezelSize: 0, scanlineStrength: 0.30, scanlineSize: 3, maskStrength: 0.35, maskSize: 1,
+// Same values as presets() in src/crtpresets.h.
+const BASE = { curvature: 0.03, cornerRadius: 28, bezelSize: 0, sharpness: 0.5, scanlineStrength: 0.30, scanlineSize: 3, maskStrength: 0.35, maskSize: 1,
   bloomStrength: 0.15, bloomRadius: 2, glare: 0.25, vignette: 0.35, brightness: 1.25, aberration: 0.8, monochrome: 0, noise: 0, flicker: 0, tint: [1, 1, 1] };
 const TV = { curvature: 0.05, cornerRadius: 60, bezelSize: 40, scanlineStrength: 0.40, scanlineSize: 3, maskStrength: 0.40, maskSize: 2,
   bloomStrength: 0.45, bloomRadius: 4, glare: 0.60, vignette: 0.55, brightness: 1.40, aberration: 1.2 };
@@ -72,6 +73,7 @@ uniform float time;             // seconds, only advances when noise/flicker are
 uniform float curvature;        // 0 = flat, 0.02 - 0.06 = subtle bulge
 uniform float cornerRadius;     // rounded tube corners, px
 uniform float bezelSize;        // plastic frame around the tube, px (shrinks the picture)
+uniform float sharpness;        // 0 = plain bilinear, 1 = nearly pixel-exact sampling of the desktop
 uniform float scanlineStrength; // 0..1
 uniform float scanlineSize;     // px per scanline
 uniform float maskStrength;     // 0..1, RGB phosphor slot mask
@@ -106,6 +108,17 @@ vec2 warp(vec2 uv)
     return c * 0.5 + 0.5;
 }
 
+// Curvature resamples the desktop; plain bilinear filtering would soften text
+// everywhere. Squeeze the blend between neighbouring texels so pixels stay crisp
+// and only their edges are smoothed.
+vec2 sharpen(vec2 uv)
+{
+    vec2 t = uv * resolution;
+    vec2 base = floor(t - 0.5) + 0.5;
+    vec2 f = clamp((t - base - 0.5) * mix(1.0, 6.0, sharpness) + 0.5, 0.0, 1.0);
+    return (base + f) / resolution;
+}
+
 // Signed distance (px) to the rounded tube outline; negative = inside the glass.
 float tubeDistance(vec2 uv, vec2 tubeSize)
 {
@@ -135,17 +148,22 @@ vec3 phosphorMask(vec2 pos)
     return m;
 }
 
+vec3 tap(vec2 uv)
+{
+    return texture(sampler, clamp(uv, 0.0, 1.0)).rgb;
+}
+
 vec3 blurred(vec2 uv, float radius)
 {
-    // 12-tap ring blur, cheap enough for a full-screen pass.
+    // 8-tap ring blur with fixed offsets: four taps at the full radius, four
+    // diagonal ones at half of it. Bilinear filtering does the rest.
     vec2 px = radius / resolution;
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 12; ++i) {
-        float a = float(i) * 0.5235988;
-        float r = (i - (i / 2) * 2 == 0) ? 1.0 : 0.5;
-        sum += texture(sampler, clamp(uv + vec2(cos(a), sin(a)) * px * r, 0.0, 1.0)).rgb;
-    }
-    return sum / 12.0;
+    vec2 d = px * 0.35355339;
+    vec3 sum = tap(uv + vec2(px.x, 0.0)) + tap(uv - vec2(px.x, 0.0))
+             + tap(uv + vec2(0.0, px.y)) + tap(uv - vec2(0.0, px.y))
+             + tap(uv + d) + tap(uv - d)
+             + tap(uv + vec2(d.x, -d.y)) + tap(uv + vec2(-d.x, d.y));
+    return sum * 0.125;
 }
 
 vec3 applyMono(vec3 c)
@@ -179,11 +197,12 @@ void main()
     }
     float edge = 1.0 - smoothstep(-1.0, 1.0, dist);
 
-    vec2 off = (uv - 0.5) * (2.0 * aberration / tubeSize.x);
-    vec3 col;
-    col.r = texture(sampler, uv + off).r;
-    col.g = texture(sampler, uv).g;
-    col.b = texture(sampler, uv - off).b;
+    vec3 col = texture(sampler, sharpen(uv)).rgb;
+    if (aberration > 0.0) {
+        vec2 off = (uv - 0.5) * (2.0 * aberration / tubeSize.x);
+        col.r = texture(sampler, sharpen(uv + off)).r;
+        col.b = texture(sampler, sharpen(uv - off)).b;
+    }
 
     if (bloomStrength > 0.0) {
         vec3 b = blurred(uv, bloomRadius);
@@ -221,7 +240,9 @@ void main()
         col += vec3(0.85, 0.9, 1.0) * glare * (spot * 0.20 + streak * 0.10 + lip * 0.15);
     }
 
-    fragColor = vec4(clamp(col, 0.0, 1.0) * edge, 1.0);
+    // No upper clamp: on HDR / wide-gamut outputs KWin renders in linear light,
+    // where white can be above 1.0.
+    fragColor = vec4(max(col, 0.0) * edge, 1.0);
 }
 `.replace("#version 140", "#version 300 es\nprecision highp float;");
 const VERT = `#version 300 es

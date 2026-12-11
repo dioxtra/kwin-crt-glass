@@ -43,7 +43,7 @@ jobs:
         run: |
           kwin=$(pacman -Q kwin | cut -d' ' -f2)
           mkdir dist
-          cp build/bin/kwin/effects/plugins/kwin_effect_crt.so "dist/kwin_effect_crt-kwin-${kwin}.so"
+          cp build/bin/kwin/effects/plugins/crt.so "dist/crt-kwin-${kwin}.so"
           cp build/bin/kwin/effects/configs/kwin_crt_config.so "dist/kwin_crt_config-kwin-${kwin}.so"
           cp packaging/arch/*.pkg.tar.zst dist/
           echo "KWIN_VERSION=${kwin}" >> "$GITHUB_ENV"

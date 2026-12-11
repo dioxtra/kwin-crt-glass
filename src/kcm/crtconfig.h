@@ -6,6 +6,9 @@
 
 #include <KCModule>
 
+#include <QStringList>
+
+#include <utility>
 #include <vector>
 
 class KColorButton;
@@ -38,6 +41,7 @@ private:
     void showValue(const Row &row);
     CrtGlass::Params currentParams() const;
     QString currentPreset() const;
+    QStringList disabledScreens() const;
     void updateState();
 
     QComboBox *m_preset = nullptr;
@@ -45,9 +49,11 @@ private:
     KColorButton *m_tint = nullptr;
     QCheckBox *m_fullscreen = nullptr;
     std::vector<Row> m_rows;
+    std::vector<std::pair<QString, QCheckBox *>> m_screens; // output name, "show on" box
 
     QString m_savedPreset;
     CrtGlass::Params m_savedParams;
     bool m_savedFullscreen = CrtGlass::kFullscreenDefault;
+    QStringList m_savedDisabledScreens;
     bool m_updating = false;
 };

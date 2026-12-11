@@ -14,6 +14,7 @@ uniform float time;             // seconds, only advances when noise/flicker are
 uniform float curvature;        // 0 = flat, 0.02 - 0.06 = subtle bulge
 uniform float cornerRadius;     // rounded tube corners, px
 uniform float bezelSize;        // plastic frame around the tube, px (shrinks the picture)
+uniform float sharpness;        // 0 = plain bilinear, 1 = nearly pixel-exact sampling of the desktop
 uniform float scanlineStrength; // 0..1
 uniform float scanlineSize;     // px per scanline
 uniform float maskStrength;     // 0..1, RGB phosphor slot mask
@@ -48,6 +49,17 @@ vec2 warp(vec2 uv)
     return c * 0.5 + 0.5;
 }
 
+// Curvature resamples the desktop; plain bilinear filtering would soften text
+// everywhere. Squeeze the blend between neighbouring texels so pixels stay crisp
+// and only their edges are smoothed.
+vec2 sharpen(vec2 uv)
+{
+    vec2 t = uv * resolution;
+    vec2 base = floor(t - 0.5) + 0.5;
+    vec2 f = clamp((t - base - 0.5) * mix(1.0, 6.0, sharpness) + 0.5, 0.0, 1.0);
+    return (base + f) / resolution;
+}
+
 // Signed distance (px) to the rounded tube outline; negative = inside the glass.
 float tubeDistance(vec2 uv, vec2 tubeSize)
 {
@@ -77,17 +89,22 @@ vec3 phosphorMask(vec2 pos)
     return m;
 }
 
+vec3 tap(vec2 uv)
+{
+    return texture(sampler, clamp(uv, 0.0, 1.0)).rgb;
+}
+
 vec3 blurred(vec2 uv, float radius)
 {
-    // 12-tap ring blur, cheap enough for a full-screen pass.
+    // 8-tap ring blur with fixed offsets: four taps at the full radius, four
+    // diagonal ones at half of it. Bilinear filtering does the rest.
     vec2 px = radius / resolution;
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 12; ++i) {
-        float a = float(i) * 0.5235988;
-        float r = (i - (i / 2) * 2 == 0) ? 1.0 : 0.5;
-        sum += texture(sampler, clamp(uv + vec2(cos(a), sin(a)) * px * r, 0.0, 1.0)).rgb;
-    }
-    return sum / 12.0;
+    vec2 d = px * 0.35355339;
+    vec3 sum = tap(uv + vec2(px.x, 0.0)) + tap(uv - vec2(px.x, 0.0))
+             + tap(uv + vec2(0.0, px.y)) + tap(uv - vec2(0.0, px.y))
+             + tap(uv + d) + tap(uv - d)
+             + tap(uv + vec2(d.x, -d.y)) + tap(uv + vec2(-d.x, d.y));
+    return sum * 0.125;
 }
 
 vec3 applyMono(vec3 c)
@@ -121,11 +138,12 @@ void main()
     }
     float edge = 1.0 - smoothstep(-1.0, 1.0, dist);
 
-    vec2 off = (uv - 0.5) * (2.0 * aberration / tubeSize.x);
-    vec3 col;
-    col.r = texture(sampler, uv + off).r;
-    col.g = texture(sampler, uv).g;
-    col.b = texture(sampler, uv - off).b;
+    vec3 col = texture(sampler, sharpen(uv)).rgb;
+    if (aberration > 0.0) {
+        vec2 off = (uv - 0.5) * (2.0 * aberration / tubeSize.x);
+        col.r = texture(sampler, sharpen(uv + off)).r;
+        col.b = texture(sampler, sharpen(uv - off)).b;
+    }
 
     if (bloomStrength > 0.0) {
         vec3 b = blurred(uv, bloomRadius);
@@ -163,6 +181,8 @@ void main()
         col += vec3(0.85, 0.9, 1.0) * glare * (spot * 0.20 + streak * 0.10 + lip * 0.15);
     }
 
-    fragColor = vec4(clamp(col, 0.0, 1.0) * edge, 1.0);
+    // No upper clamp: on HDR / wide-gamut outputs KWin renders in linear light,
+    // where white can be above 1.0.
+    fragColor = vec4(max(col, 0.0) * edge, 1.0);
 }
 )GLSL";

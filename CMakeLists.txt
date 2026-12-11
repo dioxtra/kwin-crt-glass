@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(kwin-effect-crt VERSION 1.0.0 LANGUAGES CXX)
+project(kwin-effect-crt VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,10 @@ find_package(KWin 6.8 REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(EPOXY REQUIRED IMPORTED_TARGET epoxy)
 
+# KWin takes the effect id from the file name, so the plugin must be crt.so to match
+# "Id": "crt" in src/metadata.json, the kwinrc keys and crt-glass.
 kcoreaddons_add_plugin(kwin_effect_crt INSTALL_NAMESPACE "kwin/effects/plugins")
+set_target_properties(kwin_effect_crt PROPERTIES OUTPUT_NAME crt)
 target_sources(kwin_effect_crt PRIVATE
     src/main.cpp
     src/crteffect.cpp

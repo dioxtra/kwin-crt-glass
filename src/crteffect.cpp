@@ -2,6 +2,7 @@
 #include "crteffect.h"
 #include "crtshader.h"
 
+#include <core/colorspace.h>
 #include <core/output.h>
 #include <core/rect.h>
 #include <core/region.h>
@@ -70,6 +71,7 @@ void CrtEffect::reconfigure(ReconfigureFlags)
 
     m_params = CrtGlass::readParams(group, &m_preset);
     m_disableOnFullscreen = group.readEntry(CrtGlass::kFullscreenKey, CrtGlass::kFullscreenDefault);
+    m_disabledScreens = group.readEntry(CrtGlass::kDisabledScreensKey, QStringList());
 
     effects->addRepaintFull();
 }
@@ -81,14 +83,25 @@ bool CrtEffect::isActive() const
 
 bool CrtEffect::blocksDirectScanout() const
 {
-    // With auto-off on, a fullscreen window is shown untouched anyway, so let
-    // KWin scan it out directly (lower latency for games and video).
-    return !m_disableOnFullscreen;
+    // KWin only asks this globally, and allowing scanout also lets it put fast
+    // windows (video, windowed games) on hardware planes above our output. So only
+    // allow it when no screen is drawn through the shader, e.g. a single monitor
+    // showing a fullscreen game: that game then keeps direct scanout.
+    const QList<LogicalOutput *> screens = effects->screens();
+    return !std::all_of(screens.begin(), screens.end(), [this](LogicalOutput *screen) {
+        return isBypassed(screen);
+    });
 }
 
 bool CrtEffect::isBypassed(LogicalOutput *screen) const
 {
-    if (!m_disableOnFullscreen || !screen) {
+    if (!screen) {
+        return false;
+    }
+    if (m_disabledScreens.contains(screen->name())) {
+        return true;
+    }
+    if (!m_disableOnFullscreen) {
         return false;
     }
     const Rect screenRect = screen->geometry();
@@ -174,12 +187,13 @@ bool CrtEffect::ensureShader()
     return true;
 }
 
-CrtEffect::Offscreen *CrtEffect::ensureOffscreen(LogicalOutput *screen, const QSize &size)
+CrtEffect::Offscreen *CrtEffect::ensureOffscreen(LogicalOutput *screen, const QSize &size, unsigned int format)
 {
     Offscreen &data = m_offscreen[screen];
-    if (!data.texture || data.texture->size() != size) {
+    if (!data.texture || data.texture->size() != size || data.format != format) {
         data.framebuffer.reset();
-        data.texture = GLTexture::allocate(GL_RGBA8, size);
+        data.format = format;
+        data.texture = GLTexture::allocate(format, size);
         if (!data.texture) {
             return nullptr;
         }
@@ -233,7 +247,10 @@ bool CrtEffect::paintScreen(const RenderTarget &renderTarget, const RenderViewpo
     }
 
     const QSize size = viewport.deviceSize();
-    Offscreen *offscreen = ensureShader() ? ensureOffscreen(screen, size) : nullptr;
+    // Plain sRGB output fits in 8 bits. With HDR, ICC profiles or other colour
+    // management KWin renders in linear light, which bands badly in 8 bits.
+    const GLenum format = renderTarget.colorDescription() == ColorDescription::sRGB ? GL_RGBA8 : GL_RGBA16F;
+    Offscreen *offscreen = ensureShader() ? ensureOffscreen(screen, size, format) : nullptr;
     if (!offscreen) {
         return effects->paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
     }
@@ -263,6 +280,7 @@ bool CrtEffect::paintScreen(const RenderTarget &renderTarget, const RenderViewpo
     m_shader->setUniform("curvature", p.curvature);
     m_shader->setUniform("cornerRadius", p.cornerRadius * scale);
     m_shader->setUniform("bezelSize", p.bezelSize * scale);
+    m_shader->setUniform("sharpness", p.sharpness);
     m_shader->setUniform("scanlineStrength", p.scanlineStrength);
     m_shader->setUniform("scanlineSize", p.scanlineSize * scale);
     m_shader->setUniform("maskStrength", p.maskStrength);

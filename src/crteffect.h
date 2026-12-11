@@ -6,6 +6,7 @@
 #include <effect/effect.h>
 
 #include <QString>
+#include <QStringList>
 
 #include <chrono>
 #include <map>
@@ -46,9 +47,10 @@ private:
     {
         std::unique_ptr<GLTexture> texture;
         std::unique_ptr<GLFramebuffer> framebuffer;
+        unsigned int format = 0;
     };
 
-    Offscreen *ensureOffscreen(LogicalOutput *screen, const QSize &size);
+    Offscreen *ensureOffscreen(LogicalOutput *screen, const QSize &size, unsigned int format);
     bool ensureShader();
     bool isAnimated() const;
     bool isBypassed(LogicalOutput *screen) const;
@@ -63,6 +65,7 @@ private:
     QString m_preset;
     CrtGlass::Params m_params;
     bool m_disableOnFullscreen = CrtGlass::kFullscreenDefault;
+    QStringList m_disabledScreens;
     std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now();
     float m_time = 0.0f;
 };

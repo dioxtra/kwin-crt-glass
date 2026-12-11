@@ -14,9 +14,11 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QScreen>
 #include <QSlider>
 #include <QVBoxLayout>
 
@@ -101,14 +103,17 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
         int first;
         int last;
         int column;
+        bool withTint;
+        bool withWarning;
     };
     static constexpr Section sections[] = {
-        {"Tube", 0, 2, 0},
-        {"Scanlines and phosphor mask", 3, 6, 0},
-        {"Glow and glass", 7, 10, 1},
-        {"Colour", 11, 13, 1},
-        {"Animation", 14, 15, 0},
+        {"Tube", 0, 3, 0, false, false},
+        {"Scanlines and phosphor mask", 4, 7, 0, false, false},
+        {"Glow and glass", 8, 11, 1, false, false},
+        {"Colour", 12, 14, 1, true, false},
+        {"Animation", 15, 16, 0, false, true},
     };
+    static_assert(CrtGlass::kParamCount == 17, "update the sections above");
 
     auto *grid = new QGridLayout;
     root->addLayout(grid);
@@ -140,13 +145,13 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
                 updateState();
             });
         }
-        if (section.first == 11) {
+        if (section.withTint) {
             m_tint = new KColorButton(box);
             m_tint->setToolTip(QStringLiteral("Phosphor colour used when Monochrome is above 0"));
             form->addRow(QStringLiteral("Tint:"), m_tint);
             connect(m_tint, &KColorButton::changed, this, &CrtEffectConfig::updateState);
         }
-        if (section.first == 14) {
+        if (section.withWarning) {
             auto *warning = new QLabel(QStringLiteral("Grain and flicker redraw the screen every frame. "
                                                       "Keep flicker low if you are sensitive to flashing."),
                                        box);
@@ -163,13 +168,29 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
     m_fullscreen->setToolTip(QStringLiteral("The screen shows a fullscreen window untouched, so games keep "
                                             "their full frame rate and lowest latency"));
     behaviourLayout->addWidget(m_fullscreen);
+    connect(m_fullscreen, &QCheckBox::toggled, this, &CrtEffectConfig::updateState);
+
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    if (screens.size() > 1) {
+        behaviourLayout->addWidget(new QLabel(QStringLiteral("Show on:"), behaviourBox));
+        for (QScreen *screen : screens) {
+            QString label = screen->name();
+            const QString model = QString(screen->manufacturer() + QLatin1Char(' ') + screen->model()).trimmed();
+            if (!model.isEmpty()) {
+                label += QStringLiteral(" (%1)").arg(model);
+            }
+            auto *box = new QCheckBox(label, behaviourBox);
+            behaviourLayout->addWidget(box);
+            m_screens.emplace_back(screen->name(), box);
+            connect(box, &QCheckBox::toggled, this, &CrtEffectConfig::updateState);
+        }
+    }
     auto *shortcuts = new QLabel(QStringLiteral("Meta+Ctrl+C toggles the effect, Meta+Ctrl+X cycles presets. "
                                                 "Change them in System Settings > Keyboard > Shortcuts > KWin."),
                                  behaviourBox);
     shortcuts->setWordWrap(true);
     behaviourLayout->addWidget(shortcuts);
     grid->addWidget(behaviourBox, nextRow[1]++, 1);
-    connect(m_fullscreen, &QCheckBox::toggled, this, &CrtEffectConfig::updateState);
 
     root->addStretch(1);
 }
@@ -179,11 +200,15 @@ void CrtEffectConfig::load()
     const KConfigGroup group = configGroup();
     m_savedParams = CrtGlass::readParams(group, &m_savedPreset);
     m_savedFullscreen = group.readEntry(CrtGlass::kFullscreenKey, CrtGlass::kFullscreenDefault);
+    m_savedDisabledScreens = group.readEntry(CrtGlass::kDisabledScreensKey, QStringList());
 
     m_updating = true;
     m_preset->setCurrentIndex(std::max(0, m_preset->findData(m_savedPreset)));
     showParams(m_savedParams);
     m_fullscreen->setChecked(m_savedFullscreen);
+    for (const auto &[name, box] : m_screens) {
+        box->setChecked(!m_savedDisabledScreens.contains(name));
+    }
     m_updating = false;
 
     KCModule::load();
@@ -214,11 +239,18 @@ void CrtEffectConfig::save()
         group.writeEntry(CrtGlass::kTintKey, CrtGlass::tintToString(params.tint));
     }
     group.writeEntry(CrtGlass::kFullscreenKey, m_fullscreen->isChecked());
+    const QStringList disabled = disabledScreens();
+    if (disabled.isEmpty()) {
+        group.deleteEntry(CrtGlass::kDisabledScreensKey);
+    } else {
+        group.writeEntry(CrtGlass::kDisabledScreensKey, disabled);
+    }
     group.sync();
 
     m_savedPreset = presetName;
     m_savedParams = params;
     m_savedFullscreen = m_fullscreen->isChecked();
+    m_savedDisabledScreens = disabled;
 
     KCModule::save();
     reloadEffect();
@@ -231,6 +263,9 @@ void CrtEffectConfig::defaults()
     m_preset->setCurrentIndex(0);
     showParams(CrtGlass::presets().front().params);
     m_fullscreen->setChecked(CrtGlass::kFullscreenDefault);
+    for (const auto &[name, box] : m_screens) {
+        box->setChecked(true);
+    }
     m_updating = false;
 
     KCModule::defaults();
@@ -280,6 +315,26 @@ QString CrtEffectConfig::currentPreset() const
     return m_preset->currentData().toString();
 }
 
+QStringList CrtEffectConfig::disabledScreens() const
+{
+    // Keep screens that are switched off but not connected right now.
+    QStringList disabled;
+    for (const QString &name : m_savedDisabledScreens) {
+        const bool connected = std::any_of(m_screens.begin(), m_screens.end(), [&name](const auto &entry) {
+            return entry.first == name;
+        });
+        if (!connected) {
+            disabled.append(name);
+        }
+    }
+    for (const auto &[name, box] : m_screens) {
+        if (!box->isChecked()) {
+            disabled.append(name);
+        }
+    }
+    return disabled;
+}
+
 void CrtEffectConfig::updateState()
 {
     if (m_updating) {
@@ -300,9 +355,15 @@ void CrtEffectConfig::updateState()
     const CrtGlass::Preset &defaultPreset = CrtGlass::presets().front();
 
     m_modified->setVisible(!sameParams(params, CrtGlass::findPreset(preset).params));
-    setNeedsSave(preset != m_savedPreset || !sameParams(params, m_savedParams) || fullscreen != m_savedFullscreen);
+    QStringList disabled = disabledScreens();
+    QStringList savedDisabled = m_savedDisabledScreens;
+    disabled.sort();
+    savedDisabled.sort();
+
+    setNeedsSave(preset != m_savedPreset || !sameParams(params, m_savedParams) || fullscreen != m_savedFullscreen
+                 || disabled != savedDisabled);
     setRepresentsDefaults(preset == QLatin1String(defaultPreset.name) && sameParams(params, defaultPreset.params)
-                          && fullscreen == CrtGlass::kFullscreenDefault);
+                          && fullscreen == CrtGlass::kFullscreenDefault && disabled.isEmpty());
 }
 
 #include "crtconfig.moc"

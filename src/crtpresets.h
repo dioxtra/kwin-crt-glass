@@ -23,6 +23,7 @@ struct Params
     float curvature = 0.03f;
     float cornerRadius = 28.0f;
     float bezelSize = 0.0f;
+    float sharpness = 0.5f;
     float scanlineStrength = 0.30f;
     float scanlineSize = 3.0f;
     float maskStrength = 0.35f;
@@ -51,7 +52,7 @@ struct ParamInfo
     int decimals;
 };
 
-inline constexpr int kParamCount = 16;
+inline constexpr int kParamCount = 17;
 
 // Same ranges as the sliders in preview/template.html.
 inline const std::array<ParamInfo, kParamCount> &paramTable()
@@ -60,6 +61,7 @@ inline const std::array<ParamInfo, kParamCount> &paramTable()
         {"Curvature", "Curvature", &Params::curvature, 0.0f, 0.15f, 0.005f, 3},
         {"CornerRadius", "Corner radius", &Params::cornerRadius, 0.0f, 100.0f, 1.0f, 0},
         {"BezelSize", "Bezel size", &Params::bezelSize, 0.0f, 120.0f, 1.0f, 0},
+        {"Sharpness", "Text sharpness", &Params::sharpness, 0.0f, 1.0f, 0.05f, 2},
         {"ScanlineStrength", "Scanline strength", &Params::scanlineStrength, 0.0f, 1.0f, 0.01f, 2},
         {"ScanlineSize", "Scanline size", &Params::scanlineSize, 1.0f, 8.0f, 0.5f, 1},
         {"MaskStrength", "Mask strength", &Params::maskStrength, 0.0f, 1.0f, 0.01f, 2},
@@ -81,6 +83,7 @@ inline constexpr const char *kGroup = "Effect-crt";
 inline constexpr const char *kPresetKey = "Preset";
 inline constexpr const char *kTintKey = "Tint";
 inline constexpr const char *kFullscreenKey = "DisableOnFullscreen";
+inline constexpr const char *kDisabledScreensKey = "DisabledScreens"; // comma-separated output names
 inline constexpr bool kFullscreenDefault = true;
 
 struct Preset
