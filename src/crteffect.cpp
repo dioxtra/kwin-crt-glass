@@ -70,6 +70,10 @@ CrtEffect::CrtEffect()
     connect(effects, &EffectsHandler::screenRemoved, this, [this](LogicalOutput *screen) {
         effects->makeOpenGLContextCurrent();
         m_offscreen.erase(screen);
+        m_bypassReasons.erase(screen);
+        if (m_frameScreen == screen) {
+            m_frameScreen = nullptr;
+        }
     });
 
     reconfigure(ReconfigureAll);
@@ -139,10 +143,12 @@ bool CrtEffect::isActive() const
 
 bool CrtEffect::blocksDirectScanout() const
 {
-    // KWin only asks this globally, and allowing scanout also lets it put fast
-    // windows (video, windowed games) on hardware planes above our output. So only
-    // allow it when no screen is drawn through the shader, e.g. a single monitor
-    // showing a fullscreen game: that game then keeps direct scanout.
+    // Asked for the screen being painted: let a fullscreen game on it go straight
+    // to the display, whatever the other monitors show.
+    if (m_frameScreen) {
+        return !m_frameBypassed;
+    }
+    // Outside a frame, block unless every screen is bypassed.
     const QList<LogicalOutput *> screens = effects->screens();
     return !std::all_of(screens.begin(), screens.end(), [this](LogicalOutput *screen) {
         return isBypassed(screen);
@@ -151,10 +157,21 @@ bool CrtEffect::blocksDirectScanout() const
 
 bool CrtEffect::isBypassed(LogicalOutput *screen) const
 {
+    if (screen && screen == m_frameScreen) {
+        return m_frameBypassed;
+    }
+    return computeBypass(screen, nullptr);
+}
+
+bool CrtEffect::computeBypass(LogicalOutput *screen, QString *reason) const
+{
     if (!screen) {
         return false;
     }
     if (m_disabledScreens.contains(screen->name())) {
+        if (reason) {
+            *reason = QStringLiteral("turned off for this screen in the settings");
+        }
         return true;
     }
     if (!m_disableOnFullscreen) {
@@ -162,23 +179,56 @@ bool CrtEffect::isBypassed(LogicalOutput *screen) const
     }
     const Rect screenRect = screen->geometry();
     const QList<EffectWindow *> stack = effects->stackingOrder();
-    // Look at the topmost real window on this screen; docks, OSDs, popups and
-    // notifications are ignored.
+    // Walk down from the top. The first window that fills the screen, of any type,
+    // turns the effect off: games under Wine/Proton are not always "normal"
+    // windows, and some are unmanaged X11 windows. A normal window or dialog that
+    // does not fill the screen keeps it on. Docks, OSDs, popups and notifications
+    // are looked through.
     for (auto it = stack.crbegin(); it != stack.crend(); ++it) {
         const EffectWindow *w = *it;
         if (w->isDeleted() || w->isMinimized() || !w->isOnCurrentDesktop() || !w->isVisible()) {
             continue;
         }
-        if (!w->isNormalWindow() && !w->isDialog()) {
+        if (!w->frameGeometry().intersects(RectF(screenRect))) {
             continue;
         }
-        if (w->screen() != screen) {
-            continue;
+        if (w->isDesktop()) {
+            return false;
         }
-        // Borderless "fullscreen" windows that just cover the output count too.
-        return w->isFullScreen() || w->frameGeometry().contains(RectF(screenRect));
+        if (w->isFullScreen() || w->frameGeometry().contains(RectF(screenRect))) {
+            if (reason) {
+                *reason = QStringLiteral("%1 \"%2\" fills the screen")
+                              .arg(w->isFullScreen() ? QStringLiteral("fullscreen window") : QStringLiteral("window"),
+                                   w->caption().isEmpty() ? w->windowClass() : w->caption());
+            }
+            return true;
+        }
+        if (w->isNormalWindow() || w->isDialog()) {
+            return false;
+        }
     }
     return false;
+}
+
+void CrtEffect::noteBypass(LogicalOutput *screen, bool bypassed, const QString &reason)
+{
+    // Written only when something changes, for `crt-glass status`.
+    const QString state = bypassed ? reason : QString();
+    auto it = m_bypassReasons.find(screen);
+    if (it != m_bypassReasons.end() && it->second == state) {
+        return;
+    }
+    m_bypassReasons[screen] = state;
+    QStringList lines;
+    for (const auto &[output, why] : m_bypassReasons) {
+        lines << output->name() + QStringLiteral(": ") + (why.isEmpty() ? QStringLiteral("CRT effect drawn") : QStringLiteral("effect off, ") + why);
+    }
+    const QString path = CrtGlass::statusFile() + QStringLiteral("-screens");
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(lines.join(QLatin1Char('\n')).toUtf8() + '\n');
+        file.commit();
+    }
 }
 
 bool CrtEffect::isAnimated() const
@@ -292,7 +342,13 @@ void CrtEffect::prePaintScreen(ScreenPrePaintData &data)
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_startTime);
     m_time = float(elapsed.count() % 3600000) / 1000.0f;
 
-    if (isBypassed(data.screen)) {
+    QString reason;
+    m_frameScreen = data.screen;
+    m_frameBypassed = computeBypass(data.screen, &reason);
+    if (data.screen) {
+        noteBypass(data.screen, m_frameBypassed, reason);
+    }
+    if (m_frameBypassed) {
         effects->prePaintScreen(data);
         return;
     }
@@ -305,6 +361,7 @@ void CrtEffect::prePaintScreen(ScreenPrePaintData &data)
 
 void CrtEffect::postPaintScreen()
 {
+    m_frameScreen = nullptr;
     effects->postPaintScreen();
     if (isAnimated()) {
         // Noise and flicker need a new frame every refresh, except on screens

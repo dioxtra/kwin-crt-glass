@@ -63,6 +63,8 @@ private:
     bool ensureShader();
     bool isAnimated() const;
     bool isBypassed(LogicalOutput *screen) const;
+    bool computeBypass(LogicalOutput *screen, QString *reason) const;
+    void noteBypass(LogicalOutput *screen, bool bypassed, const QString &reason);
     bool useRetroArch() const;
     bool paintRetroArch(const RenderTarget &renderTarget, const RenderViewport &viewport, int mask, const Region &deviceRegion, LogicalOutput *screen);
     void dropShaderChains();
@@ -77,6 +79,14 @@ private:
     QString m_preset;
     CrtGlass::Params m_params;
     bool m_disableOnFullscreen = CrtGlass::kFullscreenDefault;
+
+    // The screen KWin is painting right now and whether it is bypassed. KWin asks
+    // blocksDirectScanout() between prePaintScreen() and postPaintScreen() for that
+    // screen, so a fullscreen game keeps direct scanout even if another monitor
+    // still shows the CRT effect.
+    LogicalOutput *m_frameScreen = nullptr;
+    bool m_frameBypassed = false;
+    std::map<LogicalOutput *, QString> m_bypassReasons; // last reported state per screen
     QStringList m_disabledScreens;
 
     bool m_retroArch = false;

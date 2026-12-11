@@ -264,6 +264,10 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
 
 void CrtEffectConfig::load()
 {
+    // System Settings keeps kwinrc cached for its whole life; crt-glass and the
+    // Meta+Ctrl+X shortcut change it behind its back. Read the file again so the
+    // page shows, and later saves on top of, what is really there.
+    KSharedConfig::openConfig(QStringLiteral("kwinrc"))->reparseConfiguration();
     const KConfigGroup group = configGroup();
     m_savedParams = CrtGlass::readParams(group, &m_savedPreset);
     m_savedFullscreen = group.readEntry(CrtGlass::kFullscreenKey, CrtGlass::kFullscreenDefault);

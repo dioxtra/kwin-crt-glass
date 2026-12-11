@@ -11,7 +11,7 @@
 #   crt-glass shader NAME      use a RetroArch preset, e.g. crt-guest-advanced or a .slangp path
 #   crt-glass pixel 2          RetroArch mode: shrink the desktop 1-4x before the shader
 #   crt-glass builtin          back to the built-in CRT Glass shader
-#   crt-glass status           what KWin last reported about the RetroArch shader
+#   crt-glass status           what KWin reports: shader state, and which screens skip the effect
 set -euo pipefail
 
 QDBUS=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || true)
@@ -138,6 +138,10 @@ case "${1:-}" in
     status)
         f="${XDG_CACHE_HOME:-$HOME/.cache}/kwin-crt-status"
         echo "Mode: $(kreadconfig6 --file kwinrc --group Effect-crt --key Mode --default builtin)"
+        if [[ -f $f-screens ]]; then
+            echo "Screens:"
+            sed 's/^/  /' "$f-screens"
+        fi
         if [[ -f $f ]]; then
             sed -n '2p' "$f"
             echo "(reported $(sed -n '3p' "$f"))"

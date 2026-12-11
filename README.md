@@ -65,7 +65,9 @@ Change them in System Settings → Keyboard → Shortcuts → KWin.
 any slider on top of it, and apply. "Back to preset" drops your adjustments.
 
 By default the effect steps aside on any screen showing a fullscreen window (games, video players,
-borderless windows that cover the whole screen), so those keep direct scanout and their full frame rate.
+borderless windows that cover the whole screen, including games under Wine/Proton), so those keep direct
+scanout and their full frame rate, even when another monitor still shows the effect. `crt-glass status`
+shows, per screen, whether the effect is drawn or which window made it step aside.
 Untick "Turn off over fullscreen windows" if you want CRT games too. With more than one monitor, the
 settings page also lets you pick which ones get the effect.
 
@@ -149,7 +151,7 @@ overrides it. The settings page and `crt-glass set` write them and reload the ef
 - **Performance.** While the effect is drawn, KWin repaints the whole screen on every change, and
   windowed games or videos can't use direct scanout or hardware overlays. Fullscreen windows avoid
   this by default; for windowed games, toggle the effect with `Meta+Ctrl+C`.
-- **HDR** output is clipped, because the intermediate buffer is 8-bit.
+- **HDR:** the built-in shader keeps HDR range; RetroArch shaders render in SDR.
 - **Older Plasma.** KWin's plugin API changed a lot during Plasma 6; versions before 6.8 won't build.
 
 ## How it works
