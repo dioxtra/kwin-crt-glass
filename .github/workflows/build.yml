@@ -19,14 +19,27 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git cmake extra-cmake-modules kwin kcmutils kwidgetsaddons vulkan-headers kdialog
+        run: pacman -Syu --noconfirm --needed base-devel git cmake extra-cmake-modules kwin kcmutils kwidgetsaddons vulkan-headers kdialog librashader libretro-shaders-slang mesa ttf-dejavu
 
       - uses: actions/checkout@v5
 
       - name: Build
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SLANG_TEST=ON
           cmake --build build -j"$(nproc)"
+
+      # Renders a test desktop through real RetroArch presets with Mesa's software
+      # renderer, the same way the effect calls librashader, and checks that KWin's
+      # GL state survives.
+      - name: RetroArch shader test
+        run: |
+          mkdir -p dist/shader-test
+          useradd -m tester
+          for p in crt-lottes crt-guest-advanced-fast zfast-crt; do
+            su tester -c "LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/bin/slangtest \
+              /usr/share/libretro/shaders/shaders_slang/crt/$p.slangp /tmp/$p.png 2"
+            cp /tmp/$p.png dist/shader-test/
+          done
 
       - name: Check scripts
         run: bash -n install.sh && bash -n crt-glass
@@ -42,7 +55,7 @@ jobs:
       - name: Collect artifacts
         run: |
           kwin=$(pacman -Q kwin | cut -d' ' -f2)
-          mkdir dist
+          mkdir -p dist
           cp build/bin/kwin/effects/plugins/crt.so "dist/crt-kwin-${kwin}.so"
           cp build/bin/kwin/effects/configs/kwin_crt_config.so "dist/kwin_crt_config-kwin-${kwin}.so"
           cp packaging/arch/*.pkg.tar.zst dist/

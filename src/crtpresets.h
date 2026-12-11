@@ -4,6 +4,9 @@
 
 #include <KConfigGroup>
 
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 #include <QVector3D>
@@ -84,6 +87,72 @@ inline constexpr const char *kPresetKey = "Preset";
 inline constexpr const char *kTintKey = "Tint";
 inline constexpr const char *kFullscreenKey = "DisableOnFullscreen";
 inline constexpr const char *kDisabledScreensKey = "DisabledScreens"; // comma-separated output names
+
+// RetroArch shader mode (librashader).
+inline constexpr const char *kModeKey = "Mode"; // "builtin" or "retroarch"
+inline constexpr const char *kShaderPresetKey = "ShaderPreset"; // .slangp, absolute or relative to a shader folder
+inline constexpr const char *kPixelSizeKey = "PixelSize"; // the desktop is shrunk by this before the shader
+inline constexpr const char *kDefaultShaderPreset = "crt/crt-guest-advanced.slangp";
+inline constexpr int kMaxPixelSize = 4;
+
+// Well-known RetroArch CRT presets: offered in the settings when installed, and
+// cycled with Meta+Ctrl+X in RetroArch mode.
+struct KnownShader
+{
+    const char *label;
+    const char *preset;
+};
+
+inline const std::array<KnownShader, 10> &knownShaders()
+{
+    static const std::array<KnownShader, 10> list{{
+        {"Guest Advanced (balanced, popular)", "crt/crt-guest-advanced.slangp"},
+        {"Guest Advanced HD (for 1440p / 4K)", "crt/crt-guest-advanced-hd.slangp"},
+        {"Guest Advanced fast", "crt/crt-guest-advanced-fast.slangp"},
+        {"Lottes", "crt/crt-lottes.slangp"},
+        {"Easymode halation", "crt/crt-easymode-halation.slangp"},
+        {"Geom (curved)", "crt/crt-geom.slangp"},
+        {"Hyllian", "crt/crt-hyllian.slangp"},
+        {"Sines", "crt/crt-sines.slangp"},
+        {"Royale (heavy)", "crt/crt-royale.slangp"},
+        {"zfast CRT (very light)", "crt/zfast-crt.slangp"},
+    }};
+    return list;
+}
+
+// Where RetroArch's slang shaders are usually installed, most specific first.
+inline QStringList shaderFolders()
+{
+    QStringList folders;
+    const QString home = QDir::homePath();
+    folders << home + QStringLiteral("/.config/retroarch/shaders/shaders_slang")
+            << home + QStringLiteral("/.var/app/org.libretro.RetroArch/config/retroarch/shaders/shaders_slang");
+    const QStringList dataDirs = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    for (const QString &dir : dataDirs) {
+        folders << dir + QStringLiteral("/libretro/shaders/shaders_slang");
+    }
+    folders << QStringLiteral("/usr/share/libretro/shaders/shaders_slang") << QStringLiteral("/usr/local/share/libretro/shaders/shaders_slang");
+    folders.removeDuplicates();
+    return folders;
+}
+
+// Turns "crt/crt-lottes.slangp" into a full path; returns an empty string if not found.
+inline QString resolveShaderPreset(const QString &preset)
+{
+    if (preset.isEmpty()) {
+        return QString();
+    }
+    if (QDir::isAbsolutePath(preset)) {
+        return QFileInfo::exists(preset) ? preset : QString();
+    }
+    for (const QString &folder : shaderFolders()) {
+        const QString path = folder + QLatin1Char('/') + preset;
+        if (QFileInfo::exists(path)) {
+            return path;
+        }
+    }
+    return QString();
+}
 inline constexpr bool kFullscreenDefault = true;
 
 struct Preset

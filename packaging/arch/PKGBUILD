@@ -2,14 +2,16 @@
 # Usage, from this folder:  makepkg -si
 # Rebuild after every KWin update: KWin plugins only load into the KWin they were built against.
 pkgname=kwin-effect-crt-glass
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
 pkgdesc="ShaderGlass-like full-screen CRT effect for KWin (scanlines, phosphor mask, bloom, glass glare)"
 arch=('x86_64' 'aarch64')
 license=('GPL-2.0-or-later')
 depends=('kwin>=6.8' 'kglobalaccel' 'kconfig' 'kcoreaddons' 'kcmutils' 'kwidgetsaddons' 'qt6-base' 'libepoxy')
 makedepends=('cmake' 'extra-cmake-modules' 'vulkan-headers')
-optdepends=('kdialog: preset menu in crt-glass')
+optdepends=('kdialog: preset menu in crt-glass'
+            'librashader: RetroArch shader mode'
+            'libretro-shaders-slang: RetroArch CRT shaders (crt-guest-advanced, crt-royale, ...)')
 options=('!debug')
 install=kwin-effect-crt-glass.install
 

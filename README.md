@@ -15,6 +15,10 @@ window, no screen capture, and it works on Wayland.
 - Turns itself off over fullscreen games and video, and can be switched off per monitor
 - Text stays sharp through the curvature (adjustable)
 
+**RetroArch shaders:** besides its own light shader, CRT Glass can run any RetroArch slang preset
+(`crt-guest-advanced`, `crt-royale`, `crt-lottes`, ...), the same shader library ShaderGlass uses, through
+[librashader](https://github.com/SnowflakePowered/librashader).
+
 Requires **KWin 6.8 or newer** with OpenGL compositing. Tested to build against KWin 6.8.4.
 
 ## Install
@@ -77,6 +81,30 @@ crt-glass on             # enable, or reload after a rebuild
 crt-glass off            # disable
 ```
 
+## RetroArch shaders
+
+Install librashader and the shader pack (Arch: `sudo pacman -S librashader libretro-shaders-slang`), then
+in the settings page set **Shader** to "RetroArch shader" and pick a preset, or from a terminal:
+
+```bash
+crt-glass shaders                    # list installed CRT presets
+crt-glass shader crt-guest-advanced  # use one (a bare name means crt/<name>.slangp)
+crt-glass shader ~/my/preset.slangp  # or any .slangp file
+crt-glass pixel 2                    # shrink the desktop 2x first: chunkier, more authentic CRT pixels
+crt-glass builtin                    # back to the built-in shader
+```
+
+`Meta+Ctrl+X` cycles through the well-known CRT presets while in RetroArch mode. Shaders are looked up in
+`~/.config/retroarch/shaders/shaders_slang`, the RetroArch Flatpak and `/usr/share/libretro/shaders/shaders_slang`.
+
+- **Pixel size** matters a lot: these shaders were made for 240p games. `2×` on a 1440p/4K screen gives the
+  classic look; `1×` keeps text readable on 1080p.
+- **GPU cost:** `zfast-crt` and `crt-lottes` are light, `crt-guest-advanced` is moderate, `crt-royale` is
+  heavy at 4K. The first load of a preset compiles it, which can freeze the screen for a moment.
+- If a preset fails to load, the effect falls back to the built-in shader and logs why:
+  `journalctl --user -b | grep kwin-crt`.
+- Needs desktop OpenGL 3.3+ (any Mesa or NVIDIA driver); on OpenGL ES-only systems the built-in shader is used.
+
 ## Presets
 
 | Preset | Look |
@@ -135,3 +163,6 @@ CI builds every push, and every Monday, against Arch's newest KWin, so API break
 ## License
 
 GPL-2.0-or-later, like KWin itself.
+
+`third_party/librashader/librashader.h` is librashader's C header (MIT); librashader itself (MPL-2.0) is
+loaded at run time and is not bundled. RetroArch shaders come from your system and keep their own licenses.

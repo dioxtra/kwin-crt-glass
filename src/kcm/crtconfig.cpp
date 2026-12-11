@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "crtconfig.h"
+#include "../retroarch.h"
 
 #include <KColorButton>
 #include <KConfigGroup>
@@ -11,6 +12,9 @@
 #include <QComboBox>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -20,6 +24,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSlider>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -65,6 +70,18 @@ void reloadEffect()
     QDBusConnection::sessionBus().send(message);
 }
 
+// Stores a preset relative to its shader folder when possible, so configs survive
+// RetroArch moving between /usr/share and ~/.config.
+QString storedPresetName(const QString &path)
+{
+    for (const QString &folder : CrtGlass::shaderFolders()) {
+        if (path.startsWith(folder + QLatin1Char('/'))) {
+            return path.mid(folder.size() + 1);
+        }
+    }
+    return path;
+}
+
 KConfigGroup configGroup()
 {
     return KSharedConfig::openConfig(QStringLiteral("kwinrc"))->group(QLatin1String(CrtGlass::kGroup));
@@ -77,10 +94,22 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
 {
     auto *root = new QVBoxLayout(widget());
 
-    // Preset picker.
+    // Shader choice: our own CRT Glass shader, or any RetroArch preset via librashader.
     auto *presetBox = new QGroupBox(QStringLiteral("Look"), widget());
-    auto *presetLayout = new QHBoxLayout(presetBox);
-    presetLayout->addWidget(new QLabel(QStringLiteral("Preset:"), presetBox));
+    auto *lookLayout = new QFormLayout(presetBox);
+    m_mode = new QComboBox(presetBox);
+    m_mode->addItem(QStringLiteral("CRT Glass (built-in, light)"), QStringLiteral("builtin"));
+    m_mode->addItem(QStringLiteral("RetroArch shader (same shaders as ShaderGlass)"), QStringLiteral("retroarch"));
+    lookLayout->addRow(QStringLiteral("Shader:"), m_mode);
+    connect(m_mode, &QComboBox::currentIndexChanged, this, [this]() {
+        updateModeWidgets();
+        updateState();
+    });
+
+    m_builtinRow = new QWidget(presetBox);
+    auto *presetLayout = new QHBoxLayout(m_builtinRow);
+    presetLayout->setContentsMargins(0, 0, 0, 0);
+    lookLayout->addRow(QStringLiteral("Preset:"), m_builtinRow);
     m_preset = new QComboBox(presetBox);
     for (const CrtGlass::Preset &preset : CrtGlass::presets()) {
         m_preset->addItem(QString::fromLatin1(preset.label), QString::fromLatin1(preset.name));
@@ -91,7 +120,43 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
     auto *resetButton = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")), QStringLiteral("Back to preset"), presetBox);
     resetButton->setToolTip(QStringLiteral("Drop your slider changes and use the preset as designed"));
     presetLayout->addWidget(resetButton);
+
+    m_retroArchRows = new QWidget(presetBox);
+    auto *retroForm = new QFormLayout(m_retroArchRows);
+    retroForm->setContentsMargins(0, 0, 0, 0);
+    auto *shaderRow = new QWidget(m_retroArchRows);
+    auto *shaderLayout = new QHBoxLayout(shaderRow);
+    shaderLayout->setContentsMargins(0, 0, 0, 0);
+    m_shaderPreset = new QComboBox(shaderRow);
+    for (const CrtGlass::KnownShader &known : CrtGlass::knownShaders()) {
+        if (!CrtGlass::resolveShaderPreset(QString::fromLatin1(known.preset)).isEmpty()) {
+            m_shaderPreset->addItem(QString::fromLatin1(known.label), QString::fromLatin1(known.preset));
+        }
+    }
+    shaderLayout->addWidget(m_shaderPreset, 1);
+    auto *browse = new QPushButton(QIcon::fromTheme(QStringLiteral("document-open")), QStringLiteral("Other…"), shaderRow);
+    browse->setToolTip(QStringLiteral("Pick any RetroArch .slangp preset"));
+    shaderLayout->addWidget(browse);
+    retroForm->addRow(QStringLiteral("RetroArch preset:"), shaderRow);
+    m_pixelSize = new QSpinBox(m_retroArchRows);
+    m_pixelSize->setRange(1, CrtGlass::kMaxPixelSize);
+    m_pixelSize->setSuffix(QStringLiteral("×"));
+    m_pixelSize->setToolTip(QStringLiteral("Shrinks the desktop before the shader, so each desktop pixel becomes a bigger CRT pixel. "
+                                           "2× suits 1440p and 4K screens; 1× keeps text sharpest."));
+    retroForm->addRow(QStringLiteral("Pixel size:"), m_pixelSize);
+    m_shaderStatus = new QLabel(m_retroArchRows);
+    m_shaderStatus->setWordWrap(true);
+    m_shaderStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    retroForm->addRow(m_shaderStatus);
+    lookLayout->addRow(m_retroArchRows);
     root->addWidget(presetBox);
+
+    connect(m_shaderPreset, &QComboBox::currentIndexChanged, this, [this]() {
+        updateModeWidgets();
+        updateState();
+    });
+    connect(browse, &QPushButton::clicked, this, &CrtEffectConfig::browseShaderPreset);
+    connect(m_pixelSize, &QSpinBox::valueChanged, this, &CrtEffectConfig::updateState);
 
     connect(m_preset, &QComboBox::currentIndexChanged, this, &CrtEffectConfig::presetChosen);
     connect(resetButton, &QPushButton::clicked, this, &CrtEffectConfig::presetChosen);
@@ -159,6 +224,7 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
             form->addRow(warning);
         }
         grid->addWidget(box, nextRow[section.column]++, section.column);
+        m_builtinBoxes.push_back(box);
     }
 
     // Behaviour.
@@ -201,8 +267,14 @@ void CrtEffectConfig::load()
     m_savedParams = CrtGlass::readParams(group, &m_savedPreset);
     m_savedFullscreen = group.readEntry(CrtGlass::kFullscreenKey, CrtGlass::kFullscreenDefault);
     m_savedDisabledScreens = group.readEntry(CrtGlass::kDisabledScreensKey, QStringList());
+    m_savedRetroArch = group.readEntry(CrtGlass::kModeKey, QStringLiteral("builtin")) == QLatin1String("retroarch");
+    m_savedShaderPreset = group.readEntry(CrtGlass::kShaderPresetKey, QString::fromLatin1(CrtGlass::kDefaultShaderPreset));
+    m_savedPixelSize = std::clamp(group.readEntry(CrtGlass::kPixelSizeKey, 1), 1, CrtGlass::kMaxPixelSize);
 
     m_updating = true;
+    m_mode->setCurrentIndex(m_savedRetroArch ? 1 : 0);
+    selectShaderPreset(m_savedShaderPreset);
+    m_pixelSize->setValue(m_savedPixelSize);
     m_preset->setCurrentIndex(std::max(0, m_preset->findData(m_savedPreset)));
     showParams(m_savedParams);
     m_fullscreen->setChecked(m_savedFullscreen);
@@ -212,6 +284,7 @@ void CrtEffectConfig::load()
     m_updating = false;
 
     KCModule::load();
+    updateModeWidgets();
     updateState();
 }
 
@@ -245,12 +318,24 @@ void CrtEffectConfig::save()
     } else {
         group.writeEntry(CrtGlass::kDisabledScreensKey, disabled);
     }
+    const bool retroArch = retroArchMode();
+    const QString shaderPreset = currentShaderPreset();
+    group.writeEntry(CrtGlass::kModeKey, retroArch ? QStringLiteral("retroarch") : QStringLiteral("builtin"));
+    if (shaderPreset == QLatin1String(CrtGlass::kDefaultShaderPreset)) {
+        group.deleteEntry(CrtGlass::kShaderPresetKey);
+    } else {
+        group.writeEntry(CrtGlass::kShaderPresetKey, shaderPreset);
+    }
+    group.writeEntry(CrtGlass::kPixelSizeKey, m_pixelSize->value());
     group.sync();
 
     m_savedPreset = presetName;
     m_savedParams = params;
     m_savedFullscreen = m_fullscreen->isChecked();
     m_savedDisabledScreens = disabled;
+    m_savedRetroArch = retroArch;
+    m_savedShaderPreset = shaderPreset;
+    m_savedPixelSize = m_pixelSize->value();
 
     KCModule::save();
     reloadEffect();
@@ -266,9 +351,13 @@ void CrtEffectConfig::defaults()
     for (const auto &[name, box] : m_screens) {
         box->setChecked(true);
     }
+    m_mode->setCurrentIndex(0);
+    selectShaderPreset(QString::fromLatin1(CrtGlass::kDefaultShaderPreset));
+    m_pixelSize->setValue(1);
     m_updating = false;
 
     KCModule::defaults();
+    updateModeWidgets();
     updateState();
 }
 
@@ -313,6 +402,74 @@ CrtGlass::Params CrtEffectConfig::currentParams() const
 QString CrtEffectConfig::currentPreset() const
 {
     return m_preset->currentData().toString();
+}
+
+bool CrtEffectConfig::retroArchMode() const
+{
+    return m_mode->currentData().toString() == QLatin1String("retroarch");
+}
+
+QString CrtEffectConfig::currentShaderPreset() const
+{
+    const QString preset = m_shaderPreset->currentData().toString();
+    return preset.isEmpty() ? QString::fromLatin1(CrtGlass::kDefaultShaderPreset) : preset;
+}
+
+void CrtEffectConfig::selectShaderPreset(const QString &preset)
+{
+    int index = m_shaderPreset->findData(preset);
+    if (index < 0) {
+        m_shaderPreset->addItem(QFileInfo(preset).completeBaseName(), preset);
+        index = m_shaderPreset->count() - 1;
+    }
+    m_shaderPreset->setCurrentIndex(index);
+}
+
+void CrtEffectConfig::browseShaderPreset()
+{
+    QString start = QDir::homePath();
+    for (const QString &folder : CrtGlass::shaderFolders()) {
+        if (QFileInfo::exists(folder + QStringLiteral("/crt"))) {
+            start = folder + QStringLiteral("/crt");
+            break;
+        }
+    }
+    const QString file = QFileDialog::getOpenFileName(widget(), QStringLiteral("Choose a RetroArch shader preset"), start,
+                                                      QStringLiteral("RetroArch shader presets (*.slangp)"));
+    if (!file.isEmpty()) {
+        selectShaderPreset(storedPresetName(file));
+    }
+}
+
+void CrtEffectConfig::updateModeWidgets()
+{
+    const bool retroArch = retroArchMode();
+    static_cast<QFormLayout *>(m_builtinRow->parentWidget()->layout())->setRowVisible(m_builtinRow, !retroArch);
+    m_retroArchRows->setVisible(retroArch);
+    for (QWidget *box : m_builtinBoxes) {
+        box->setVisible(!retroArch);
+    }
+    if (!retroArch) {
+        return;
+    }
+
+    // Tell people what is missing rather than failing silently in KWin.
+    QString error;
+    QString status;
+    if (!CrtGlass::SlangChain::runtimeAvailable(&error)) {
+        status = QStringLiteral("⚠ %1. Install librashader (Arch: <tt>pacman -S librashader</tt>) to use RetroArch shaders; "
+                                "until then the built-in shader is used.")
+                     .arg(error.toHtmlEscaped());
+    } else if (m_shaderPreset->count() == 0 || CrtGlass::resolveShaderPreset(currentShaderPreset()).isEmpty()) {
+        status = QStringLiteral("⚠ No RetroArch shaders found. Install them (Arch: <tt>pacman -S libretro-shaders-slang</tt>) "
+                                "or pick a .slangp file with \"Other…\".");
+    } else if (!CrtGlass::SlangChain::validatePreset(CrtGlass::resolveShaderPreset(currentShaderPreset()), &error)) {
+        status = QStringLiteral("⚠ This preset can't be loaded: %1").arg(error.toHtmlEscaped());
+    } else {
+        status = QStringLiteral("Heavier presets cost more GPU time, especially at 4K. The first load of a preset takes a moment "
+                                "while it compiles.");
+    }
+    m_shaderStatus->setText(status);
 }
 
 QStringList CrtEffectConfig::disabledScreens() const
@@ -360,10 +517,16 @@ void CrtEffectConfig::updateState()
     disabled.sort();
     savedDisabled.sort();
 
+    const bool retroArch = retroArchMode();
+    const QString shaderPreset = currentShaderPreset();
+    const int pixelSize = m_pixelSize->value();
+
     setNeedsSave(preset != m_savedPreset || !sameParams(params, m_savedParams) || fullscreen != m_savedFullscreen
-                 || disabled != savedDisabled);
+                 || disabled != savedDisabled || retroArch != m_savedRetroArch || shaderPreset != m_savedShaderPreset
+                 || pixelSize != m_savedPixelSize);
     setRepresentsDefaults(preset == QLatin1String(defaultPreset.name) && sameParams(params, defaultPreset.params)
-                          && fullscreen == CrtGlass::kFullscreenDefault && disabled.isEmpty());
+                          && fullscreen == CrtGlass::kFullscreenDefault && disabled.isEmpty() && !retroArch
+                          && shaderPreset == QLatin1String(CrtGlass::kDefaultShaderPreset) && pixelSize == 1);
 }
 
 #include "crtconfig.moc"

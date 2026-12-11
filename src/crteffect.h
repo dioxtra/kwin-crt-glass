@@ -2,6 +2,7 @@
 #pragma once
 
 #include "crtpresets.h"
+#include "retroarch.h"
 
 #include <effect/effect.h>
 
@@ -48,12 +49,23 @@ private:
         std::unique_ptr<GLTexture> texture;
         std::unique_ptr<GLFramebuffer> framebuffer;
         unsigned int format = 0;
+
+        // RetroArch mode: the shrunk desktop, the shader output and the shader chain.
+        // Each screen gets its own chain, since shaders keep per-size history buffers.
+        std::unique_ptr<GLTexture> small;
+        std::unique_ptr<GLFramebuffer> smallFramebuffer;
+        std::unique_ptr<GLTexture> result;
+        std::unique_ptr<CrtGlass::SlangChain> chain;
+        uint64_t frame = 0;
     };
 
     Offscreen *ensureOffscreen(LogicalOutput *screen, const QSize &size, unsigned int format);
     bool ensureShader();
     bool isAnimated() const;
     bool isBypassed(LogicalOutput *screen) const;
+    bool useRetroArch() const;
+    bool paintRetroArch(const RenderTarget &renderTarget, const RenderViewport &viewport, int mask, const Region &deviceRegion, LogicalOutput *screen);
+    void dropShaderChains();
     void toggle();
     void nextPreset();
 
@@ -66,6 +78,11 @@ private:
     CrtGlass::Params m_params;
     bool m_disableOnFullscreen = CrtGlass::kFullscreenDefault;
     QStringList m_disabledScreens;
+
+    bool m_retroArch = false;
+    QString m_shaderPreset; // resolved path
+    int m_pixelSize = 1;
+    bool m_retroArchFailed = false;
     std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now();
     float m_time = 0.0f;
 };

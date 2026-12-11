@@ -73,7 +73,37 @@ void CrtEffect::reconfigure(ReconfigureFlags)
     m_disableOnFullscreen = group.readEntry(CrtGlass::kFullscreenKey, CrtGlass::kFullscreenDefault);
     m_disabledScreens = group.readEntry(CrtGlass::kDisabledScreensKey, QStringList());
 
+    const bool retroArch = group.readEntry(CrtGlass::kModeKey, QStringLiteral("builtin")) == QLatin1String("retroarch");
+    const QString preset = group.readEntry(CrtGlass::kShaderPresetKey, QString::fromLatin1(CrtGlass::kDefaultShaderPreset));
+    const QString resolved = CrtGlass::resolveShaderPreset(preset);
+    const int pixelSize = std::clamp(group.readEntry(CrtGlass::kPixelSizeKey, 1), 1, CrtGlass::kMaxPixelSize);
+    if (retroArch != m_retroArch || resolved != m_shaderPreset) {
+        dropShaderChains();
+        m_retroArchFailed = false;
+    }
+    m_retroArch = retroArch;
+    m_shaderPreset = resolved;
+    m_pixelSize = pixelSize;
+    if (m_retroArch && m_shaderPreset.isEmpty()) {
+        qWarning("kwin-crt: RetroArch shader preset \"%s\" not found, using the built-in shader", qPrintable(preset));
+        m_retroArchFailed = true;
+    }
+
     effects->addRepaintFull();
+}
+
+void CrtEffect::dropShaderChains()
+{
+    effects->makeOpenGLContextCurrent();
+    for (auto &[screen, offscreen] : m_offscreen) {
+        offscreen.chain.reset();
+        offscreen.frame = 0;
+    }
+}
+
+bool CrtEffect::useRetroArch() const
+{
+    return m_retroArch && !m_retroArchFailed;
 }
 
 bool CrtEffect::isActive() const
@@ -138,6 +168,28 @@ void CrtEffect::toggle()
 
 void CrtEffect::nextPreset()
 {
+    if (m_retroArch) {
+        // Cycle through the well-known RetroArch presets that are installed.
+        QStringList installed;
+        for (const CrtGlass::KnownShader &known : CrtGlass::knownShaders()) {
+            if (!CrtGlass::resolveShaderPreset(QString::fromLatin1(known.preset)).isEmpty()) {
+                installed << QString::fromLatin1(known.preset);
+            }
+        }
+        if (installed.isEmpty()) {
+            return;
+        }
+        KSharedConfig::Ptr config = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
+        KConfigGroup group = config->group(QLatin1String(CrtGlass::kGroup));
+        const QString current = group.readEntry(CrtGlass::kShaderPresetKey, QString::fromLatin1(CrtGlass::kDefaultShaderPreset));
+        const int index = installed.indexOf(current);
+        group.writeEntry(CrtGlass::kShaderPresetKey, installed.at((index + 1) % installed.size()));
+        config->sync();
+        m_enabled = true;
+        reconfigure(ReconfigureAll);
+        return;
+    }
+
     const auto &list = CrtGlass::presets();
     auto it = std::find_if(list.begin(), list.end(), [this](const CrtGlass::Preset &p) {
         return m_preset == QLatin1String(p.name);
@@ -245,6 +297,9 @@ bool CrtEffect::paintScreen(const RenderTarget &renderTarget, const RenderViewpo
     if (isBypassed(screen)) {
         return effects->paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
     }
+    if (useRetroArch()) {
+        return paintRetroArch(renderTarget, viewport, mask, deviceRegion, screen);
+    }
 
     const QSize size = viewport.deviceSize();
     // Plain sRGB output fits in 8 bits. With HDR, ICC profiles or other colour
@@ -300,6 +355,88 @@ bool CrtEffect::paintScreen(const RenderTarget &renderTarget, const RenderViewpo
     offscreen->texture->render(QSizeF(deviceRect.size()));
     offscreen->texture->unbind();
     ShaderManager::instance()->popShader();
+    return true;
+}
+
+bool CrtEffect::paintRetroArch(const RenderTarget &renderTarget, const RenderViewport &viewport, int mask, const Region &deviceRegion, LogicalOutput *screen)
+{
+    const QSize size = viewport.deviceSize();
+    Offscreen *offscreen = ensureOffscreen(screen, size, GL_RGBA8);
+    if (!offscreen) {
+        return effects->paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
+    }
+
+    // RetroArch shaders expect gamma-encoded sRGB input, whatever the output uses.
+    RenderTarget offscreenTarget(offscreen->framebuffer.get(), ColorDescription::sRGB);
+    RenderViewport offscreenViewport(viewport.renderRect(), viewport.scale(), offscreenTarget, QPoint(0, 0));
+    GLFramebuffer::pushFramebuffer(offscreen->framebuffer.get());
+    const bool ok = effects->paintScreen(offscreenTarget, offscreenViewport, mask, Region::infinite(), screen);
+    if (!ok) {
+        GLFramebuffer::popFramebuffer();
+        return false;
+    }
+
+    // Shrink the desktop first if asked: the shaders then draw each desktop pixel as
+    // a bigger "CRT pixel", like a low-resolution console picture.
+    GLTexture *input = offscreen->texture.get();
+    QSize inputSize = size;
+    if (m_pixelSize > 1) {
+        inputSize = QSize(std::max(1, size.width() / m_pixelSize), std::max(1, size.height() / m_pixelSize));
+        if (!offscreen->small || offscreen->small->size() != inputSize) {
+            offscreen->smallFramebuffer.reset();
+            offscreen->small = GLTexture::allocate(GL_RGBA8, inputSize);
+            if (offscreen->small) {
+                offscreen->small->setFilter(GL_LINEAR);
+                offscreen->small->setWrapMode(GL_CLAMP_TO_EDGE);
+                offscreen->smallFramebuffer = std::make_unique<GLFramebuffer>(offscreen->small.get());
+            }
+        }
+        if (offscreen->smallFramebuffer && offscreen->smallFramebuffer->valid()) {
+            offscreen->smallFramebuffer->blitFromFramebuffer(Rect(QPoint(0, 0), size), Rect(QPoint(0, 0), inputSize), GL_LINEAR);
+            input = offscreen->small.get();
+        } else {
+            inputSize = size;
+        }
+    }
+    GLFramebuffer::popFramebuffer();
+
+    if (!offscreen->result || offscreen->result->size() != size) {
+        offscreen->result = GLTexture::allocate(GL_RGBA8, size);
+        if (!offscreen->result) {
+            return false;
+        }
+        offscreen->result->setFilter(GL_LINEAR);
+        offscreen->result->setWrapMode(GL_CLAMP_TO_EDGE);
+    }
+
+    QString error;
+    if (!offscreen->chain) {
+        offscreen->chain = CrtGlass::SlangChain::create(m_shaderPreset, &error);
+        if (!offscreen->chain) {
+            qWarning("kwin-crt: could not load RetroArch shader %s: %s; using the built-in shader", qPrintable(m_shaderPreset), qPrintable(error));
+            m_retroArchFailed = true;
+            effects->addRepaintFull();
+            return paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
+        }
+        offscreen->frame = 0;
+    }
+    if (!offscreen->chain->render(input->texture(), inputSize, offscreen->result->texture(), size, ++offscreen->frame, &error)) {
+        qWarning("kwin-crt: RetroArch shader failed: %s; using the built-in shader", qPrintable(error));
+        offscreen->chain.reset();
+        m_retroArchFailed = true;
+        effects->addRepaintFull();
+        return paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
+    }
+
+    // Draw the shader output, converting from sRGB to whatever the output uses.
+    const Rect deviceRect = viewport.scaledRenderRect();
+    QMatrix4x4 model;
+    model.translate(deviceRect.x(), deviceRect.topLeft().y());
+    glDisable(GL_BLEND);
+    ShaderBinder binder(ShaderTrait::MapTexture | ShaderTrait::TransformColorspace);
+    binder.shader()->setUniform(GLShader::Mat4Uniform::ModelViewProjectionMatrix, viewport.projectionMatrix() * model);
+    binder.shader()->setColorspaceUniforms(ColorDescription::sRGB, renderTarget.colorDescription(), RenderingIntent::Perceptual);
+    offscreen->result->render(QSizeF(deviceRect.size()));
     return true;
 }
 
