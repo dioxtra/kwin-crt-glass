@@ -85,7 +85,9 @@ inline const std::array<ParamInfo, kParamCount> &paramTable()
 inline constexpr const char *kGroup = "Effect-crt";
 inline constexpr const char *kPresetKey = "Preset";
 inline constexpr const char *kTintKey = "Tint";
-inline constexpr const char *kFullscreenKey = "DisableOnFullscreen";
+inline constexpr const char *kFullscreenKey = "DisableOnFullscreen"; // 1.x only, read for upgrades
+inline constexpr const char *kFullscreenModeKey = "FullscreenMode"; // keep, games or all
+inline constexpr const char *kGameAppsKey = "GameApps"; // extra window classes that count as games
 inline constexpr const char *kDisabledScreensKey = "DisabledScreens"; // comma-separated output names
 
 // RetroArch shader mode (librashader).
@@ -161,7 +163,57 @@ inline QString resolveShaderPreset(const QString &preset)
     }
     return QString();
 }
-inline constexpr bool kFullscreenDefault = true;
+// What to do when a window fills a screen.
+enum class FullscreenMode {
+    Keep, // draw the CRT look anyway, games included (default)
+    Games, // step aside for games only, so they keep their frame rate
+    All, // step aside for every fullscreen window
+};
+inline constexpr FullscreenMode kFullscreenDefault = FullscreenMode::Keep;
+
+inline QString fullscreenModeName(FullscreenMode mode)
+{
+    switch (mode) {
+    case FullscreenMode::Keep:
+        return QStringLiteral("keep");
+    case FullscreenMode::All:
+        return QStringLiteral("all");
+    case FullscreenMode::Games:
+        break;
+    }
+    return QStringLiteral("games");
+}
+
+inline FullscreenMode readFullscreenMode(const KConfigGroup &group)
+{
+    const QString mode = group.readEntry(kFullscreenModeKey, QString());
+    if (mode == QLatin1String("keep")) {
+        return FullscreenMode::Keep;
+    }
+    if (mode == QLatin1String("all")) {
+        return FullscreenMode::All;
+    }
+    if (mode == QLatin1String("games")) {
+        return FullscreenMode::Games;
+    }
+    // 1.x had a "Turn off over fullscreen windows" box that its settings page
+    // always saved, so it says little about what people want: use the default.
+    return kFullscreenDefault;
+}
+
+// Window classes (or parts of them) listed by the user as games, lower case.
+inline QStringList readGameApps(const KConfigGroup &group)
+{
+    QStringList apps;
+    const QStringList entries = group.readEntry(kGameAppsKey, QStringList());
+    for (const QString &entry : entries) {
+        const QString app = entry.trimmed().toLower();
+        if (!app.isEmpty()) {
+            apps << app;
+        }
+    }
+    return apps;
+}
 
 struct Preset
 {

@@ -11,6 +11,7 @@
 #   crt-glass shader NAME      use a RetroArch preset, e.g. crt-guest-advanced or a .slangp path
 #   crt-glass pixel 2          RetroArch mode: shrink the desktop 1-4x before the shader
 #   crt-glass builtin          back to the built-in CRT Glass shader
+#   crt-glass fullscreen MODE  over fullscreen windows: keep (CRT stays), games (off for games), all (always off)
 #   crt-glass status           what KWin reports: shader state, and which screens skip the effect
 set -euo pipefail
 
@@ -69,7 +70,7 @@ case "${1:-}" in
         ;;
     set)
         [[ $# -eq 3 ]] || { echo "usage: crt-glass set <Key> <value>" >&2; exit 1; }
-        printf '%s\n' "${KEYS[@]}" DisableOnFullscreen DisabledScreens Mode ShaderPreset PixelSize | grep -qx "$2" || { echo "Unknown key: $2 (${KEYS[*]} DisableOnFullscreen DisabledScreens Mode ShaderPreset PixelSize)" >&2; exit 1; }
+        printf '%s\n' "${KEYS[@]}" FullscreenMode GameApps DisabledScreens Mode ShaderPreset PixelSize | grep -qx "$2" || { echo "Unknown key: $2 (${KEYS[*]} FullscreenMode GameApps DisabledScreens Mode ShaderPreset PixelSize)" >&2; exit 1; }
         kwriteconfig6 --file kwinrc --group Effect-crt --key "$2" "$3"
         reload
         ;;
@@ -135,6 +136,17 @@ case "${1:-}" in
         kwriteconfig6 --file kwinrc --group Effect-crt --key PixelSize "$2"
         reload
         ;;
+    fullscreen)
+        [[ ${2:-} =~ ^(keep|games|all)$ ]] || { echo "usage: crt-glass fullscreen keep|games|all" >&2; exit 1; }
+        kwriteconfig6 --file kwinrc --group Effect-crt --key FullscreenMode "$2"
+        kwriteconfig6 --file kwinrc --group Effect-crt --key DisableOnFullscreen --delete
+        reload
+        case $2 in
+            keep)  echo "The CRT look stays on over fullscreen windows, games included.";;
+            games) echo "The effect turns off over fullscreen games and stays on for video, browsers and the rest.";;
+            all)   echo "The effect turns off over every fullscreen window.";;
+        esac
+        ;;
     status)
         f="${XDG_CACHE_HOME:-$HOME/.cache}/kwin-crt-status"
         echo "Mode: $(kreadconfig6 --file kwinrc --group Effect-crt --key Mode --default builtin)"
@@ -155,7 +167,7 @@ case "${1:-}" in
         echo "Built-in CRT Glass shader"
         ;;
     -h|--help|help)
-        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
         printf '%s\n' "${PRESETS[@]}" | grep -qx "$1" || { echo "Unknown preset: $1 (${PRESETS[*]})" >&2; exit 1; }

@@ -64,6 +64,7 @@ private:
     bool isAnimated() const;
     bool isBypassed(LogicalOutput *screen) const;
     bool computeBypass(LogicalOutput *screen, QString *reason) const;
+    bool isGame(const EffectWindow *window) const;
     void noteBypass(LogicalOutput *screen, bool bypassed, const QString &reason);
     bool useRetroArch() const;
     bool paintRetroArch(const RenderTarget &renderTarget, const RenderViewport &viewport, int mask, const Region &deviceRegion, LogicalOutput *screen);
@@ -78,7 +79,9 @@ private:
 
     QString m_preset;
     CrtGlass::Params m_params;
-    bool m_disableOnFullscreen = CrtGlass::kFullscreenDefault;
+    CrtGlass::FullscreenMode m_fullscreenMode = CrtGlass::kFullscreenDefault;
+    QStringList m_gameApps;
+    mutable std::map<const EffectWindow *, bool> m_isGame; // detection is cached per window
 
     // The screen KWin is painting right now and whether it is bypassed. KWin asks
     // blocksDirectScanout() between prePaintScreen() and postPaintScreen() for that

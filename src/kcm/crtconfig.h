@@ -17,6 +17,7 @@ class QComboBox;
 class QLabel;
 class QSlider;
 class QSpinBox;
+class QLineEdit;
 class QWidget;
 
 class CrtEffectConfig : public KCModule
@@ -45,6 +46,7 @@ private:
     QString currentPreset() const;
     QStringList disabledScreens() const;
     bool retroArchMode() const;
+    QString normalizedGameApps() const;
     QString currentShaderPreset() const;
     void selectShaderPreset(const QString &preset);
     void browseShaderPreset();
@@ -61,13 +63,15 @@ private:
     QComboBox *m_preset = nullptr;
     QLabel *m_modified = nullptr;
     KColorButton *m_tint = nullptr;
-    QCheckBox *m_fullscreen = nullptr;
+    QComboBox *m_fullscreen = nullptr; // data: CrtGlass::FullscreenMode as int
+    QLineEdit *m_gameApps = nullptr;
     std::vector<Row> m_rows;
     std::vector<std::pair<QString, QCheckBox *>> m_screens; // output name, "show on" box
 
     QString m_savedPreset;
     CrtGlass::Params m_savedParams;
-    bool m_savedFullscreen = CrtGlass::kFullscreenDefault;
+    CrtGlass::FullscreenMode m_savedFullscreen = CrtGlass::kFullscreenDefault;
+    QString m_savedGameApps;
     QStringList m_savedDisabledScreens;
     bool m_savedRetroArch = false;
     QString m_savedShaderPreset;

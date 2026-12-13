@@ -12,7 +12,7 @@ window, no screen capture, and it works on Wayland.
 - Optional grain and flicker
 - Six presets, switchable with a shortcut
 - A settings page in System Settings with a slider for everything
-- Turns itself off over fullscreen games and video, and can be switched off per monitor
+- Works over fullscreen games and video; can step aside for games only, or be switched off per monitor
 - Text stays sharp through the curvature (adjustable)
 
 **RetroArch shaders:** besides its own light shader, CRT Glass can run any RetroArch slang preset
@@ -64,12 +64,21 @@ Change them in System Settings → Keyboard → Shortcuts → KWin.
 **Settings page:** System Settings → Desktop Effects → CRT Glass → configure button. Pick a preset, adjust
 any slider on top of it, and apply. "Back to preset" drops your adjustments.
 
-By default the effect steps aside on any screen showing a fullscreen window (games, video players,
-borderless windows that cover the whole screen, including games under Wine/Proton), so those keep direct
-scanout and their full frame rate, even when another monitor still shows the effect. `crt-glass status`
-shows, per screen, whether the effect is drawn or which window made it step aside.
-Untick "Turn off over fullscreen windows" if you want CRT games too. With more than one monitor, the
-settings page also lets you pick which ones get the effect.
+Over fullscreen windows the effect does what **Fullscreen windows** in the settings says
+(`crt-glass fullscreen keep|games|all`):
+
+- **Keep the CRT look** (default): games, video and everything else get the CRT look. KWin then
+  composites the game instead of sending it straight to the display, which costs a little GPU time
+  and up to a frame of latency.
+- **Turn off for games only:** if a game stutters, this gives it direct scanout and its full frame
+  rate back, while fullscreen video and browsers keep the CRT look. Steam games (Proton and native),
+  Wine programs and gamescope are recognised by themselves; add others under "Also count as games"
+  by window class (`crt-glass set GameApps "minecraft,supertuxkart"`).
+- **Turn off for every fullscreen window:** the 1.x behaviour.
+
+`crt-glass status` shows, per screen, whether the effect is drawn or which window made it step aside,
+with its window class. With more than one monitor, each screen decides on its own, and the settings
+page lets you pick which monitors get the effect at all.
 
 From a terminal:
 
@@ -138,7 +147,8 @@ overrides it. The settings page and `crt-glass set` write them and reload the ef
 | `Vignette`, `Brightness`, `Aberration` | | |
 | `Monochrome`, `Tint` | 0–1, `r,g,b` | e.g. `Tint=0.25,1,0.4` |
 | `Noise`, `Flicker` | 0–0.3, 0–0.5 | above 0 the screen is redrawn every frame |
-| `DisableOnFullscreen` | `true`/`false` | step aside over fullscreen windows (default `true`) |
+| `FullscreenMode` | `keep`/`games`/`all` | over fullscreen windows: stay (default), step aside for games, always step aside |
+| `GameApps` | comma list | extra window classes treated as games |
 | `DisabledScreens` | output names | e.g. `HDMI-A-1`, comma-separated; those monitors are left alone |
 
 ## Known limitations
@@ -149,8 +159,8 @@ overrides it. The settings page and `crt-glass set` write them and reload the ef
   warped too, add `KWIN_FORCE_SW_CURSOR=1` to `/etc/environment` and log in again.
 - **Photosensitivity.** `Flicker` and the `retro` preset flash the screen. They are off in every other preset.
 - **Performance.** While the effect is drawn, KWin repaints the whole screen on every change, and
-  windowed games or videos can't use direct scanout or hardware overlays. Fullscreen windows avoid
-  this by default; for windowed games, toggle the effect with `Meta+Ctrl+C`.
+  windowed games or videos can't use direct scanout or hardware overlays. Set "Fullscreen windows" to
+  "Turn off for games only" if a game stutters; for windowed games, toggle the effect with `Meta+Ctrl+C`.
 - **HDR:** the built-in shader keeps HDR range; RetroArch shaders render in SDR.
 - **Older Plasma.** KWin's plugin API changed a lot during Plasma 6; versions before 6.8 won't build.
 

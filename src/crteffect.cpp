@@ -19,6 +19,7 @@
 #include <QAction>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QMatrix4x4>
@@ -67,6 +68,9 @@ CrtEffect::CrtEffect()
     KGlobalAccel::self()->setShortcut(presetAction, presetShortcut);
     connect(presetAction, &QAction::triggered, this, &CrtEffect::nextPreset);
 
+    connect(effects, &EffectsHandler::windowDeleted, this, [this](EffectWindow *window) {
+        m_isGame.erase(window);
+    });
     connect(effects, &EffectsHandler::screenRemoved, this, [this](LogicalOutput *screen) {
         effects->makeOpenGLContextCurrent();
         m_offscreen.erase(screen);
@@ -98,7 +102,9 @@ void CrtEffect::reconfigure(ReconfigureFlags)
     const KConfigGroup group = config->group(QLatin1String(CrtGlass::kGroup));
 
     m_params = CrtGlass::readParams(group, &m_preset);
-    m_disableOnFullscreen = group.readEntry(CrtGlass::kFullscreenKey, CrtGlass::kFullscreenDefault);
+    m_fullscreenMode = CrtGlass::readFullscreenMode(group);
+    m_gameApps = CrtGlass::readGameApps(group);
+    m_isGame.clear();
     m_disabledScreens = group.readEntry(CrtGlass::kDisabledScreensKey, QStringList());
 
     const bool retroArch = group.readEntry(CrtGlass::kModeKey, QStringLiteral("builtin")) == QLatin1String("retroarch");
@@ -174,7 +180,7 @@ bool CrtEffect::computeBypass(LogicalOutput *screen, QString *reason) const
         }
         return true;
     }
-    if (!m_disableOnFullscreen) {
+    if (m_fullscreenMode == CrtGlass::FullscreenMode::Keep) {
         return false;
     }
     const Rect screenRect = screen->geometry();
@@ -196,10 +202,19 @@ bool CrtEffect::computeBypass(LogicalOutput *screen, QString *reason) const
             return false;
         }
         if (w->isFullScreen() || w->frameGeometry().contains(RectF(screenRect))) {
+            // In games mode a fullscreen video or browser keeps the CRT look.
+            const bool game = isGame(w);
+            if (m_fullscreenMode == CrtGlass::FullscreenMode::Games && !game) {
+                if (reason) {
+                    *reason = QStringLiteral("over \"%1\" (%2), not recognised as a game")
+                                  .arg(w->caption().isEmpty() ? w->windowClass() : w->caption(), w->windowClass());
+                }
+                return false;
+            }
             if (reason) {
-                *reason = QStringLiteral("%1 \"%2\" fills the screen")
-                              .arg(w->isFullScreen() ? QStringLiteral("fullscreen window") : QStringLiteral("window"),
-                                   w->caption().isEmpty() ? w->windowClass() : w->caption());
+                *reason = QStringLiteral("%1 \"%2\" (%3) fills the screen")
+                              .arg(game ? QStringLiteral("game") : QStringLiteral("window"),
+                                   w->caption().isEmpty() ? w->windowClass() : w->caption(), w->windowClass());
             }
             return true;
         }
@@ -210,10 +225,61 @@ bool CrtEffect::computeBypass(LogicalOutput *screen, QString *reason) const
     return false;
 }
 
+bool CrtEffect::isGame(const EffectWindow *window) const
+{
+    if (const auto it = m_isGame.find(window); it != m_isGame.end()) {
+        return it->second;
+    }
+
+    bool game = false;
+    // windowClass() is "<resource name> <resource class>".
+    const QString windowClass = window->windowClass().toLower();
+    const QStringList parts = windowClass.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &part : parts) {
+        // Proton games under Steam are steam_app_<id>; Wine windows are named after the .exe.
+        if (part.startsWith(QLatin1String("steam_app_")) || part.endsWith(QLatin1String(".exe")) || part == QLatin1String("gamescope")) {
+            game = true;
+        }
+    }
+    for (const QString &app : m_gameApps) {
+        if (windowClass.contains(app)) {
+            game = true;
+        }
+    }
+    // Anything Steam starts, native Linux games included, carries its game id in
+    // the environment.
+    if (!game && window->pid() > 0) {
+        QFile envFile(QStringLiteral("/proc/%1/environ").arg(window->pid()));
+        if (envFile.open(QIODevice::ReadOnly)) {
+            const QList<QByteArray> vars = envFile.readAll().split('\0');
+            for (const QByteArray &var : vars) {
+                if ((var.startsWith("SteamGameId=") || var.startsWith("STEAM_COMPAT_APP_ID=")) && !var.endsWith("=") && !var.endsWith("=0")) {
+                    game = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // A window may get its class a moment after it appears; decide again later then.
+    if (!windowClass.isEmpty()) {
+        m_isGame[window] = game;
+    }
+    return game;
+}
+
 void CrtEffect::noteBypass(LogicalOutput *screen, bool bypassed, const QString &reason)
 {
     // Written only when something changes, for `crt-glass status`.
-    const QString state = bypassed ? reason : QString();
+    QString state;
+    if (bypassed) {
+        state = QStringLiteral("effect off, ") + reason;
+    } else {
+        state = QStringLiteral("CRT effect drawn");
+        if (!reason.isEmpty()) {
+            state += QLatin1Char(' ') + reason;
+        }
+    }
     auto it = m_bypassReasons.find(screen);
     if (it != m_bypassReasons.end() && it->second == state) {
         return;
@@ -221,7 +287,7 @@ void CrtEffect::noteBypass(LogicalOutput *screen, bool bypassed, const QString &
     m_bypassReasons[screen] = state;
     QStringList lines;
     for (const auto &[output, why] : m_bypassReasons) {
-        lines << output->name() + QStringLiteral(": ") + (why.isEmpty() ? QStringLiteral("CRT effect drawn") : QStringLiteral("effect off, ") + why);
+        lines << output->name() + QStringLiteral(": ") + why;
     }
     const QString path = CrtGlass::statusFile() + QStringLiteral("-screens");
     QSaveFile file(path);

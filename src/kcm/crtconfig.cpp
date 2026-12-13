@@ -26,6 +26,7 @@
 #include <QScreen>
 #include <QSlider>
 #include <QSpinBox>
+#include <QLineEdit>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -231,11 +232,28 @@ CrtEffectConfig::CrtEffectConfig(QObject *parent, const KPluginMetaData &data)
     // Behaviour.
     auto *behaviourBox = new QGroupBox(QStringLiteral("Behaviour"), widget());
     auto *behaviourLayout = new QVBoxLayout(behaviourBox);
-    m_fullscreen = new QCheckBox(QStringLiteral("Turn off over fullscreen windows (games, video)"), behaviourBox);
-    m_fullscreen->setToolTip(QStringLiteral("The screen shows a fullscreen window untouched, so games keep "
-                                            "their full frame rate and lowest latency"));
-    behaviourLayout->addWidget(m_fullscreen);
-    connect(m_fullscreen, &QCheckBox::toggled, this, &CrtEffectConfig::updateState);
+    auto *fullscreenForm = new QFormLayout;
+    behaviourLayout->addLayout(fullscreenForm);
+    m_fullscreen = new QComboBox(behaviourBox);
+    m_fullscreen->addItem(QStringLiteral("Keep the CRT look"), int(CrtGlass::FullscreenMode::Keep));
+    m_fullscreen->addItem(QStringLiteral("Turn off for games only"), int(CrtGlass::FullscreenMode::Games));
+    m_fullscreen->addItem(QStringLiteral("Turn off for every fullscreen window"), int(CrtGlass::FullscreenMode::All));
+    m_fullscreen->setToolTip(QStringLiteral("When the effect is off, the screen shows the window untouched, so games keep "
+                                            "their full frame rate and lowest latency. Videos and browsers keep the CRT look "
+                                            "with \"games only\"."));
+    fullscreenForm->addRow(QStringLiteral("Fullscreen windows:"), m_fullscreen);
+    m_gameApps = new QLineEdit(behaviourBox);
+    m_gameApps->setPlaceholderText(QStringLiteral("e.g. minecraft, supertuxkart"));
+    m_gameApps->setToolTip(QStringLiteral("Steam games (Proton too), Wine programs and gamescope are recognised by themselves. "
+                                          "List other games here by window class, comma-separated; a part of the name is enough. "
+                                          "`crt-glass status` shows the class of a fullscreen window."));
+    m_gameApps->setClearButtonEnabled(true);
+    fullscreenForm->addRow(QStringLiteral("Also count as games:"), m_gameApps);
+    connect(m_fullscreen, &QComboBox::currentIndexChanged, this, [this]() {
+        m_gameApps->setEnabled(m_fullscreen->currentData().toInt() == int(CrtGlass::FullscreenMode::Games));
+        updateState();
+    });
+    connect(m_gameApps, &QLineEdit::textChanged, this, &CrtEffectConfig::updateState);
 
     const QList<QScreen *> screens = QGuiApplication::screens();
     if (screens.size() > 1) {
@@ -270,7 +288,8 @@ void CrtEffectConfig::load()
     KSharedConfig::openConfig(QStringLiteral("kwinrc"))->reparseConfiguration();
     const KConfigGroup group = configGroup();
     m_savedParams = CrtGlass::readParams(group, &m_savedPreset);
-    m_savedFullscreen = group.readEntry(CrtGlass::kFullscreenKey, CrtGlass::kFullscreenDefault);
+    m_savedFullscreen = CrtGlass::readFullscreenMode(group);
+    m_savedGameApps = CrtGlass::readGameApps(group).join(QStringLiteral(", "));
     m_savedDisabledScreens = group.readEntry(CrtGlass::kDisabledScreensKey, QStringList());
     m_savedRetroArch = group.readEntry(CrtGlass::kModeKey, QStringLiteral("builtin")) == QLatin1String("retroarch");
     m_savedShaderPreset = group.readEntry(CrtGlass::kShaderPresetKey, QString::fromLatin1(CrtGlass::kDefaultShaderPreset));
@@ -282,7 +301,9 @@ void CrtEffectConfig::load()
     m_pixelSize->setValue(m_savedPixelSize);
     m_preset->setCurrentIndex(std::max(0, m_preset->findData(m_savedPreset)));
     showParams(m_savedParams);
-    m_fullscreen->setChecked(m_savedFullscreen);
+    m_fullscreen->setCurrentIndex(m_fullscreen->findData(int(m_savedFullscreen)));
+    m_gameApps->setText(m_savedGameApps);
+    m_gameApps->setEnabled(m_savedFullscreen == CrtGlass::FullscreenMode::Games);
     for (const auto &[name, box] : m_screens) {
         box->setChecked(!m_savedDisabledScreens.contains(name));
     }
@@ -316,7 +337,15 @@ void CrtEffectConfig::save()
     } else {
         group.writeEntry(CrtGlass::kTintKey, CrtGlass::tintToString(params.tint));
     }
-    group.writeEntry(CrtGlass::kFullscreenKey, m_fullscreen->isChecked());
+    const auto fullscreen = CrtGlass::FullscreenMode(m_fullscreen->currentData().toInt());
+    group.writeEntry(CrtGlass::kFullscreenModeKey, CrtGlass::fullscreenModeName(fullscreen));
+    group.deleteEntry(CrtGlass::kFullscreenKey);
+    const QString gameApps = normalizedGameApps();
+    if (gameApps.isEmpty()) {
+        group.deleteEntry(CrtGlass::kGameAppsKey);
+    } else {
+        group.writeEntry(CrtGlass::kGameAppsKey, gameApps.split(QStringLiteral(", ")));
+    }
     const QStringList disabled = disabledScreens();
     if (disabled.isEmpty()) {
         group.deleteEntry(CrtGlass::kDisabledScreensKey);
@@ -336,7 +365,8 @@ void CrtEffectConfig::save()
 
     m_savedPreset = presetName;
     m_savedParams = params;
-    m_savedFullscreen = m_fullscreen->isChecked();
+    m_savedFullscreen = fullscreen;
+    m_savedGameApps = gameApps;
     m_savedDisabledScreens = disabled;
     m_savedRetroArch = retroArch;
     m_savedShaderPreset = shaderPreset;
@@ -352,7 +382,8 @@ void CrtEffectConfig::defaults()
     m_updating = true;
     m_preset->setCurrentIndex(0);
     showParams(CrtGlass::presets().front().params);
-    m_fullscreen->setChecked(CrtGlass::kFullscreenDefault);
+    m_fullscreen->setCurrentIndex(m_fullscreen->findData(int(CrtGlass::kFullscreenDefault)));
+    m_gameApps->clear();
     for (const auto &[name, box] : m_screens) {
         box->setChecked(true);
     }
@@ -407,6 +438,19 @@ CrtGlass::Params CrtEffectConfig::currentParams() const
 QString CrtEffectConfig::currentPreset() const
 {
     return m_preset->currentData().toString();
+}
+
+QString CrtEffectConfig::normalizedGameApps() const
+{
+    QStringList apps;
+    const QStringList entries = m_gameApps->text().split(QLatin1Char(','));
+    for (const QString &entry : entries) {
+        const QString app = entry.trimmed().toLower();
+        if (!app.isEmpty() && !apps.contains(app)) {
+            apps << app;
+        }
+    }
+    return apps.join(QStringLiteral(", "));
 }
 
 bool CrtEffectConfig::retroArchMode() const
@@ -524,7 +568,8 @@ void CrtEffectConfig::updateState()
 
     const QString preset = currentPreset();
     const CrtGlass::Params params = currentParams();
-    const bool fullscreen = m_fullscreen->isChecked();
+    const auto fullscreen = CrtGlass::FullscreenMode(m_fullscreen->currentData().toInt());
+    const QString gameApps = normalizedGameApps();
     const CrtGlass::Preset &defaultPreset = CrtGlass::presets().front();
 
     m_modified->setVisible(!sameParams(params, CrtGlass::findPreset(preset).params));
@@ -537,11 +582,11 @@ void CrtEffectConfig::updateState()
     const QString shaderPreset = currentShaderPreset();
     const int pixelSize = m_pixelSize->value();
 
-    setNeedsSave(preset != m_savedPreset || !sameParams(params, m_savedParams) || fullscreen != m_savedFullscreen
+    setNeedsSave(preset != m_savedPreset || !sameParams(params, m_savedParams) || fullscreen != m_savedFullscreen || gameApps != m_savedGameApps
                  || disabled != savedDisabled || retroArch != m_savedRetroArch || shaderPreset != m_savedShaderPreset
                  || pixelSize != m_savedPixelSize);
     setRepresentsDefaults(preset == QLatin1String(defaultPreset.name) && sameParams(params, defaultPreset.params)
-                          && fullscreen == CrtGlass::kFullscreenDefault && disabled.isEmpty() && !retroArch
+                          && fullscreen == CrtGlass::kFullscreenDefault && gameApps.isEmpty() && disabled.isEmpty() && !retroArch
                           && shaderPreset == QLatin1String(CrtGlass::kDefaultShaderPreset) && pixelSize == 1);
 }
 
