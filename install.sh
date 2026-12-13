@@ -12,7 +12,6 @@ if [[ "${1:-}" == "--deps" ]]; then
         sudo zypper install -y gcc-c++ cmake kf6-extra-cmake-modules kwin6-devel qt6-base-devel kf6-kglobalaccel-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kcmutils-devel kf6-kwidgetsaddons-devel libepoxy-devel vulkan-devel
     elif command -v apt >/dev/null; then
         sudo apt install -y g++ cmake extra-cmake-modules kwin-dev qt6-base-dev libkf6globalaccel-dev libkf6config-dev libkf6coreaddons-dev libkf6kcmutils-dev libkf6widgetsaddons-dev libepoxy-dev libvulkan-dev
-        echo "Optional, for RetroArch shaders: librashader and the slang shader pack (see README)."
     else
         echo "Unknown package manager; install the dependencies listed in the README by hand." >&2
         exit 1
@@ -30,4 +29,5 @@ sudo install -Dm755 crt-glass /usr/local/bin/crt-glass
 
 echo
 echo "CRT Glass installed. Pick a preset with: crt-glass"
+echo "Optional, for RetroArch shaders: librashader and the slang shader pack (see README)."
 /usr/local/bin/crt-glass on

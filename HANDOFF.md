@@ -6,14 +6,21 @@ for real. Delete this file before merging.
 
 ## Build and install
 
+The owner's KDE machine runs **Fedora**, so use the install script rather than the Arch package:
+
 ```bash
-cd packaging/arch && makepkg -si && cd ../..
-crt-glass on          # unloads the old copy and loads the new one
+./install.sh          # installs build deps with dnf, builds, installs, runs crt-glass on
+crt-glass on          # after later rebuilds: unloads the old copy and loads the new one
 crt-glass status      # mode, per-screen state, last RetroArch report
 ```
 
 Escape hatches if the screen goes bad: `Meta+Ctrl+C` toggles the effect, `crt-glass builtin` leaves
 RetroArch mode, `crt-glass off` disables it.
+
+RetroArch mode on Fedora: librashader is not in the Fedora repos (look for a COPR, or build it with
+cargo from github.com/SnowflakePowered/librashader). For the shaders, clone
+github.com/libretro/slang-shaders into `~/.config/retroarch/shaders/shaders_slang`, which the effect
+already searches.
 
 ## What this branch adds (1.3.0, not yet tested in a real KWin)
 
